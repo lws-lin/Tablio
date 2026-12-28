@@ -1,0 +1,21 @@
+{
+  "name": "tablio",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.4",
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "dev:lan": "pnpm --parallel --filter \"./apps/*\" dev:lan",
+    "typecheck": "tsc --noEmit",
+    "build": "pnpm typecheck && pnpm -r build",
+    "test": "vitest run",
+    "start": "node apps/server/dist/index.js"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/node": "^20",
+    "vitest": "^3.2.6",
+    "prettier": "^3.6.2"
+  }
+}

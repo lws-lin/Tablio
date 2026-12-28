@@ -1,0 +1,24 @@
+{
+  "name": "@tablio/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev:lan": "TABLIO_LAN=1 vite build && vite preview --host 0.0.0.0",
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@tablio/contracts": "workspace:*",
+    "qrcode.react": "^4.2.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^5",
+    "vite": "^7"
+  }
+}

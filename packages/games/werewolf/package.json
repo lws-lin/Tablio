@@ -1,0 +1,9 @@
+{
+  "name": "@tablio/werewolf",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {},
+  "dependencies": {},
+  "devDependencies": {}
+}
