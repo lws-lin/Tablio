@@ -1,9 +1,9 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import {
-  isWolf,
+  actionEnvelope,
   seatSchema,
   type Board,
-  type DealView,
+  type PublicEvent,
   type RoleId,
   type Seat,
   type StartingCard,
@@ -14,25 +14,17 @@ import {
   type BoardError,
   type BoardWarning,
 } from "./boards";
+import { actionsFor, perform, validTarget } from "./actions";
+import { expire } from "./flow";
+import {
+  emptyNight,
+  randomIndex,
+  type MatchState,
+  type TurnContext,
+} from "./state";
+export { viewFor } from "./views";
+export type { MatchState, TurnContext } from "./state";
 
-type Player = Seat & {
-  card: StartingCard;
-  alive: boolean;
-  revealed: boolean;
-  canVote: boolean;
-  canBeExiled: boolean;
-};
-export type MatchState = {
-  matchId: string;
-  rulesVersion: "1.0";
-  engineVersion: 1;
-  schemaVersion: 1;
-  phase: "deal";
-  phaseId: 1;
-  day: 1;
-  board: Board;
-  players: Player[];
-};
 type StartInput = { board: unknown; players: readonly Seat[] };
 type StartResult =
   | { ok: false; code: BoardError | "INVALID_SEATS" }
@@ -45,6 +37,7 @@ type StartResult =
 
 // Server dependencies only. Neither a deck nor a random source comes from the host.
 type Context = {
+  now?: number;
   randomBelow: (limit: number) => number;
   newMatchId: () => string;
 };
@@ -55,9 +48,7 @@ const production: Context = {
 
 function shuffle(deck: RoleId[], randomBelow: Context["randomBelow"]) {
   for (let i = deck.length - 1; i > 0; i--) {
-    const j = randomBelow(i + 1);
-    if (!Number.isInteger(j) || j < 0 || j > i)
-      throw new RangeError("随机源返回了越界索引");
+    const j = randomIndex(randomBelow, i + 1);
     [deck[i], deck[j]] = [deck[j], deck[i]];
   }
 }
@@ -110,11 +101,27 @@ export function createMatch(
     state: {
       matchId,
       rulesVersion: "1.0",
-      engineVersion: 1,
-      schemaVersion: 1,
+      engineVersion: 3,
+      schemaVersion: 3,
       phase: "deal",
       phaseId: 1,
       day: 1,
+      deadlineAt: (ctx.now ?? Date.now()) + 30000,
+      confirmed: [],
+      night: emptyNight(),
+      speech: { order: [], extended: false, requests: [] },
+      sheriff: null,
+      election: null,
+      pendingDawn: false,
+      resolution: null,
+      candidates: [],
+      votes: {},
+      history: [],
+      nights: [],
+      hadDeath: false,
+      peacefulCycles: 0,
+      outcome: null,
+      receipts: {},
       board,
       players,
     },
@@ -122,29 +129,101 @@ export function createMatch(
   };
 }
 
-// viewerId must come from the authenticated session. Do not serialize Player or MatchState.
-export function viewFor(state: MatchState, viewerId: string): DealView | null {
-  const self = state.players.find((p) => p.memberId === viewerId);
-  if (!self) return null;
-  const teammates: DealView["teammates"] = [];
-  if (isWolf(self.card.role)) {
-    for (const p of state.players) {
-      if (p !== self && isWolf(p.card.role))
-        teammates.push({ seat: p.seat, role: p.card.role });
-    }
-  }
+type Transition =
+  | { ok: true; state: MatchState; events: PublicEvent[]; duplicate?: true }
+  | {
+      ok: false;
+      code:
+        | "INVALID_ACTION"
+        | "FORBIDDEN"
+        | "STALE_MATCH"
+        | "STALE_PHASE"
+        | "CONFLICT"
+        | "FINISHED"
+        | "DEADLINE"
+        | "INVALID_TARGET"
+        | "NOT_DUE";
+    };
+
+function clock(): TurnContext {
+  return { now: Date.now(), randomBelow: production.randomBelow };
+}
+function success(prev: MatchState, state: MatchState): Transition {
   return {
-    matchId: state.matchId,
-    rulesVersion: state.rulesVersion,
-    phase: state.phase,
-    phaseId: state.phaseId,
+    ok: true,
+    state,
+    events: structuredClone(state.history.slice(prev.history.length)),
+  };
+}
+
+export function applyAction(
+  state: MatchState,
+  memberId: string,
+  raw: unknown,
+  ctx: TurnContext = clock(),
+): Transition {
+  const actor = state.players.find((p) => p.memberId === memberId);
+  if (!actor) return { ok: false, code: "FORBIDDEN" };
+  const parsed = actionEnvelope.safeParse(raw);
+  if (!parsed.success) return { ok: false, code: "INVALID_ACTION" };
+  const { matchId, phaseId, actionId, action } = parsed.data;
+  if (matchId !== state.matchId) return { ok: false, code: "STALE_MATCH" };
+  const key = actor.seat + ":" + actionId;
+  // Retrying a command must not require retaining its private text or old drafts.
+  const digest = createHash("sha256")
+    .update(JSON.stringify([phaseId, action]))
+    .digest("hex");
+  const receipt = state.receipts[key];
+  if (receipt) {
+    if (receipt !== digest) return { ok: false, code: "CONFLICT" };
+    return { ok: true, state, events: [], duplicate: true };
+  }
+  if (state.phase === "result") return { ok: false, code: "FINISHED" };
+  if (phaseId !== state.phaseId) return { ok: false, code: "STALE_PHASE" };
+  if (ctx.now >= state.deadlineAt!) return { ok: false, code: "DEADLINE" };
+  if (!actionsFor(state, actor).includes(action.kind))
+    return { ok: false, code: "FORBIDDEN" };
+  if (!validTarget(state, actor, action))
+    return { ok: false, code: "INVALID_TARGET" };
+  const next = structuredClone(state);
+  perform(next, actor.seat, action, ctx);
+  next.receipts[key] = digest;
+  return success(state, next);
+}
+
+export type TimerKey = { matchId: string; phaseId: number; deadlineAt: number };
+export function timerFor(state: MatchState): TimerKey | null {
+  const { matchId, phaseId, deadlineAt } = state;
+  return deadlineAt === null ? null : { matchId, phaseId, deadlineAt };
+}
+
+// Called by trusted timers only. Every transition, including a second speaker,
+// gets its own phaseId. Extending a turn invalidates its original deadline.
+export function advance(
+  state: MatchState,
+  key: TimerKey,
+  ctx: TurnContext = clock(),
+): Transition {
+  if (key.matchId !== state.matchId) return { ok: false, code: "STALE_MATCH" };
+  if (state.deadlineAt === null) return { ok: false, code: "FINISHED" };
+  if (key.phaseId !== state.phaseId || key.deadlineAt !== state.deadlineAt)
+    return { ok: false, code: "STALE_PHASE" };
+  if (ctx.now < state.deadlineAt) return { ok: false, code: "NOT_DUE" };
+  const next = structuredClone(state);
+  expire(next, ctx);
+  return success(state, next);
+}
+
+// Hand back a clean lobby draft. Only the room service can authorize a new deal.
+export function prepareRematch(state: MatchState) {
+  if (state.phase !== "result") return null;
+  return {
     board: structuredClone(state.board),
-    players: state.players.map(({ memberId, seat, name }) => ({
+    players: state.players.map(({ memberId, name, seat }) => ({
       memberId,
-      seat,
       name,
+      seat,
+      ready: false as const,
     })),
-    self: { seat: self.seat, card: structuredClone(self.card) },
-    teammates,
   };
 }

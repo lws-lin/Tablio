@@ -10,6 +10,7 @@ const seats = (n: number) =>
     name: "玩家" + (i + 1),
   }));
 const fixed = {
+  now: 0,
   newMatchId: () => "fixed",
   randomBelow: (limit: number) => limit - 1,
 };
@@ -187,6 +188,9 @@ describe("开局和逐人视图", () => {
         rulesVersion: "1.0",
         phase: "deal",
         phaseId: 1,
+        deadlineAt: 30000,
+        confirmed: false,
+        actions: ["confirm"],
         board: six,
         players: seats(6),
         self: { seat, card: cards[seat - 1] },

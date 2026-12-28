@@ -65,6 +65,11 @@ export const boardSchema = z.strictObject({
   voteSeconds: seconds.default(30),
   pkSeconds: seconds.default(60),
   lastWordsSeconds: seconds.default(60),
+  nominationSeconds: seconds.default(30),
+  withdrawalSeconds: seconds.default(15),
+  directionSeconds: seconds.default(15),
+  shotSeconds: seconds.default(20),
+  badgeSeconds: seconds.default(20),
   speechMode: z.enum(["ordered", "free", "mixed"]).default("ordered"),
   extendSpeech: z.boolean().default(false),
   interruption: z.boolean().default(false),
@@ -88,10 +93,11 @@ export type StartingCard =
   | { role: "seer"; inspections: { seat: number; camp: "wolf" | "good" }[] }
   | { role: Exclude<RoleId, "witch" | "guard" | "knight" | "seer"> };
 
-// Only the opening phase is implemented. Never extend a view from internal state.
-export type DealView = {
+// Personal views are projections. Never extend them from private engine state.
+type BaseView = {
   matchId: string;
-  phase: "deal";
+  deadlineAt: number | null;
+  actions: Action["kind"][];
   phaseId: number;
   rulesVersion: string;
   board: Board;
@@ -99,3 +105,149 @@ export type DealView = {
   self: { seat: number; card: StartingCard };
   teammates: { seat: number; role: WolfRole }[];
 };
+
+const target = seatSchema.shape.seat;
+export const matchAction = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("confirm") }),
+  // An explicit null is a vote to skip the attack. Missing input is an abstention.
+  z.strictObject({ kind: z.literal("attack"), targetSeat: target.nullable() }),
+  z.strictObject({
+    kind: z.literal("wolfChat"),
+    text: z.string().trim().min(1).max(200),
+  }),
+  z.strictObject({ kind: z.literal("inspect"), targetSeat: target.nullable() }),
+  z.strictObject({ kind: z.literal("protect"), targetSeat: target.nullable() }),
+  z.strictObject({ kind: z.literal("save") }),
+  z.strictObject({ kind: z.literal("poison"), targetSeat: target }),
+  z.strictObject({ kind: z.literal("skipPotion") }),
+  z.strictObject({ kind: z.literal("endSpeech") }),
+  z.strictObject({ kind: z.literal("extendSpeech") }),
+  z.strictObject({ kind: z.literal("requestMic") }),
+  z.strictObject({ kind: z.literal("allowMic"), targetSeat: target }),
+  z.strictObject({ kind: z.literal("explode"), targetSeat: target.optional() }),
+  z.strictObject({ kind: z.literal("duel"), targetSeat: target }),
+  z.strictObject({ kind: z.literal("shoot"), targetSeat: target.nullable() }),
+  z.strictObject({ kind: z.literal("nominate"), running: z.boolean() }),
+  z.strictObject({ kind: z.literal("withdraw") }),
+  z.strictObject({
+    kind: z.literal("direction"),
+    direction: z.enum(["left", "right"]),
+  }),
+  z.strictObject({ kind: z.literal("badge"), targetSeat: target.nullable() }),
+  z.strictObject({ kind: z.literal("vote"), targetSeat: target.nullable() }),
+]);
+export const actionEnvelope = z.strictObject({
+  type: z.literal("match.action"),
+  matchId: z.string().min(1).max(128),
+  phaseId: z.int().positive(),
+  actionId: z.string().trim().min(1).max(128),
+  action: matchAction,
+});
+export type Action = z.infer<typeof matchAction>;
+export type ActionEnvelope = z.infer<typeof actionEnvelope>;
+export type ActionKind = Action["kind"];
+export type Phase =
+  | "deal"
+  | "night"
+  | "witch"
+  | "nomination"
+  | "campaign"
+  | "withdrawal"
+  | "sheriffVote"
+  | "sheriffPkSpeech"
+  | "sheriffPkVote"
+  | "direction"
+  | "shot"
+  | "badge"
+  | "lastWords"
+  | "speech"
+  | "discussion"
+  | "vote"
+  | "pkSpeech"
+  | "pkVote"
+  | "result";
+export type Outcome =
+  | { winner: "good"; reason: "wolvesEliminated" }
+  | { winner: "wolves"; reason: Board["victory"] }
+  | { winner: "draw"; reason: "simultaneous" | "peacefulCycles" };
+export type Ballot = { seat: number; targetSeat: number | null };
+export type Direction = Extract<Action, { kind: "direction" }>["direction"];
+export type WolfMessage = { seat: number; text: string };
+export type Potion = Extract<
+  Action,
+  { kind: "save" | "poison" | "skipPotion" }
+>;
+export type PublicEvent =
+  | { type: "dawn"; day: number; deaths: number[] }
+  | {
+      type: "ballot";
+      day: number;
+      round: 1 | 2;
+      votes: Ballot[];
+      tied: number[];
+      exiled: number | null;
+    }
+  | {
+      type: "explosion";
+      day: number;
+      seat: number;
+      role: WolfRole;
+      targetSeat?: number;
+    }
+  | {
+      type: "duel";
+      day: number;
+      seat: number;
+      targetSeat: number;
+      died: number;
+    }
+  | { type: "shot"; day: number; seat: number; targetSeat: number }
+  | { type: "idiot"; day: number; seat: number }
+  | { type: "nominations"; day: number; seats: number[] }
+  | { type: "withdrawal"; day: number; seat: number }
+  | {
+      type: "sheriffBallot";
+      day: number;
+      round: 1 | 2;
+      votes: Ballot[];
+      tied: number[];
+      elected: number | null;
+    }
+  | { type: "sheriff"; day: number; seat: number | null }
+  | { type: "badge"; day: number; seat: number; targetSeat: number | null }
+  | { type: "direction"; day: number; seat: number; direction: Direction }
+  | { type: "finished"; day: number; outcome: Outcome };
+
+export type NightReport = {
+  day: number;
+  attacks: Ballot[];
+  protections?: Ballot[];
+  targetSeat: number | null;
+  inspections: { seat: number; targetSeat: number; camp: "wolf" | "good" }[];
+  potions: { seat: number; choice: Potion }[];
+  deaths: { seat: number; causes: ("attack" | "poison")[] }[];
+  chat?: WolfMessage[];
+};
+
+export type DealView = BaseView & { phase: "deal"; confirmed: boolean };
+export type PlayView = BaseView & {
+  phase: Exclude<Phase, "deal"> | "resolution";
+  day: number;
+  alive: number[];
+  sheriff: number | null;
+  running?: boolean;
+  election?: { nominees: number[]; withdrawn: number[]; interrupted: boolean };
+  protection?: number | null;
+  revealed: { seat: number; role: RoleId }[];
+  history: PublicEvent[];
+  speaker?: number;
+  micRequests?: number[];
+  choices?: number[];
+  vote?: number | null;
+  wolfTeam?: { votes: Ballot[]; chat: WolfMessage[] };
+  inspection?: number | null;
+  attackTarget?: number | null;
+  potion?: Potion;
+  result?: { outcome: Outcome; nights: NightReport[] };
+};
+export type PlayerView = DealView | PlayView;

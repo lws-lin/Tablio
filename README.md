@@ -19,7 +19,7 @@ pnpm dev
 
 打开 http://localhost:5173 ，在游戏大厅确认昵称，点击狼人杀卡片上的「创建房间」。另开一个空白标签页访问同一网址，用不同昵称和六位房间码加入。点击空位换座，切换准备状态，在另一页确认同步。刷新页面可恢复原座，断线会取消准备并保留座位 60 秒。
 
-开发服务器默认仅本机访问。Vite 把 /api 和 /socket.io 转发到 127.0.0.1:3001。房间存于内存，重启后清空。恢复凭证暂存于当前标签页的 sessionStorage。当前仅供本地开发，尚未实现发牌、对局、数据库持久化和公网部署。
+开发服务器默认仅本机访问。Vite 把 /api 和 /socket.io 转发到 127.0.0.1:3001。房间存于内存，重启后清空。恢复凭证暂存于当前标签页的 sessionStorage。狼人杀引擎已可独立运行，网页仍停在等待接入页。数据库持久化和公网部署尚未完成。
 
 ## 同一 Wi-Fi 邀请
 
@@ -41,12 +41,20 @@ pnpm dev
 - apps/web 包含 React、Vite、CSS Modules 前端
 - apps/server 包含 Fastify、Socket.IO 服务和集成测试
 - packages/contracts 维护 Zod 命令校验与共享类型
-- packages/games/werewolf 提供 5～18 人板子校验和服务端发牌引擎，试玩房仍为六人
+- packages/games/werewolf 提供 5～18 人板子校验、发牌和狼人杀规则引擎
 - packages/testkit 提供模拟玩家客户端
 
-## 05-C1 狼人杀开局引擎
+## 05-C3 狼人杀对局引擎
 
-在项目根目录运行 `pnpm exec vitest run packages/games/werewolf`，无需浏览器、数据库或启动房间服务。以下是服务端后续接入方式。当前准备房的开始按钮仍进入等待页。
+在项目根目录运行以下测试，无需启动浏览器、数据库或房间服务。[六人对局](packages/games/werewolf/src/flow.test.ts)覆盖看牌到再来一局。[警长竞选](packages/games/werewolf/src/sheriff.test.ts)覆盖 9 人和 12 人完整对局。[角色技能](packages/games/werewolf/src/roles.test.ts)覆盖 18 人自定义局、全部 10 个角色及重复神职，并验证 5～18 人各套预设的超时结算。
+
+```sh
+pnpm exec vitest run packages/games/werewolf
+pnpm exec vitest run packages/games/werewolf/src/flow.test.ts -t '六人局从看牌'
+pnpm exec vitest run packages/games/werewolf -t '9 人局 ·|12 人局 ·|18 人自定义局 ·'
+```
+
+以下是后续接入房间服务的开局示例。
 
 ```ts
 import { defaultBoard } from "@tablio/werewolf";
@@ -62,12 +70,19 @@ if (result.ok) {
 }
 ```
 
-自定义时用完整的 `counts` 替换默认角色数量。保存前用 `validateBoard` 检查输入，采用返回的生效板子并展示警告。房主权限、全员准备、同一房间重复开局拦截和消息推送由后续房间接入阶段负责。
+| 服务端入口 | 用途 |
+| --- | --- |
+| `applyAction(state, memberId, command, ctx)` | 接收 [match.action](packages/contracts/src/werewolf.ts)。同一玩家用同一编号重试不会重复执行，改票要换新编号 |
+| `timerFor(state)`、`advance(state, key, ctx)` | 取得当前计时任务，到期后推进。时间单位为毫秒。发言延时或切换阶段后，旧任务失效 |
+| `viewFor(state, memberId)` | 返回该玩家可见的信息和可用操作。局外人得到 null |
+| `prepareRematch(state)` | 正常结算后生成准备房数据，保留座位和板子，清空准备。全员重新准备后再调用 createMatch |
+
+自定义时用完整的 `counts` 替换默认角色数量。保存前用 `validateBoard` 检查输入，采用返回的生效板子并展示警告。默认 9 人起开启警长竞选。房主可按狼种单独设置自爆权限。正式对局的权限校验、全员准备、同一房间重复开局拦截和消息推送由后续房间接入阶段负责。
 
 ## 验证与构建
 
 - pnpm typecheck 检查工作区类型
 - pnpm --filter @tablio/web exec playwright test 使用本机 Chrome 验证大厅和多人入房流程
-- pnpm test 在本机临时端口运行多人集成测试
+- pnpm test 运行狼人杀引擎测试和使用本机临时端口的多人房间集成测试
 - pnpm build 检查类型并构建前后端，产物分别位于 apps/web/dist 和 apps/server/dist
 - pnpm start 仅启动构建后的后端。可在另一终端运行 pnpm --filter @tablio/web exec vite preview 预览构建后的网页
