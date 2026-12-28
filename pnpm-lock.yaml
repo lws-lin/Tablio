@@ -86,7 +86,11 @@ importers:
         specifier: ^4
         version: 4.6.7
 
-  packages/games/werewolf: {}
+  packages/games/werewolf:
+    dependencies:
+      '@tablio/contracts':
+        specifier: workspace:*
+        version: link:../../contracts
 
   packages/testkit:
     dependencies:

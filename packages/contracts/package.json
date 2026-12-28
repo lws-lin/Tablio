@@ -2,7 +2,10 @@
   "name": "@tablio/contracts",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./werewolf": "./src/werewolf.ts"
+  },
   "scripts": {},
   "dependencies": {
     "zod": "^4"

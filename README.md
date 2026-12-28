@@ -2,6 +2,10 @@
 
 面向好友聚会的桌游平台。当前提供游戏大厅和狼人杀六人准备房。详见[开发规划](docs/development-plan.md)和[游戏大厅与好友邀请规划](docs/game-lobby.md)。
 
+[狼人杀完整游戏规则 V1.0](docs/werewolf/game-rules.md) 收录预设、角色、对局流程、结算和异常恢复规则。
+
+[05-B 引擎架构设计](docs/werewolf/engine-design.md) · [引擎测试矩阵](docs/werewolf/engine-tests.md)
+
 后续界面开发请沿用[已确认的 UI 风格与交互约定](AGENTS.md)。
 
 ## 本地开发
@@ -37,8 +41,28 @@ pnpm dev
 - apps/web 包含 React、Vite、CSS Modules 前端
 - apps/server 包含 Fastify、Socket.IO 服务和集成测试
 - packages/contracts 维护 Zod 命令校验与共享类型
-- packages/games/werewolf 定义六人局角色配置
+- packages/games/werewolf 提供 5～18 人板子校验和服务端发牌引擎，试玩房仍为六人
 - packages/testkit 提供模拟玩家客户端
+
+## 05-C1 狼人杀开局引擎
+
+在项目根目录运行 `pnpm exec vitest run packages/games/werewolf`，无需浏览器、数据库或启动房间服务。以下是服务端后续接入方式。当前准备房的开始按钮仍进入等待页。
+
+```ts
+import { defaultBoard } from "@tablio/werewolf";
+import { createMatch, viewFor } from "@tablio/werewolf/engine";
+
+const board = defaultBoard(6);
+const players = room.members.map(({ id, seat, name }) => ({ memberId: id, seat, name }));
+const result = createMatch({ board, players });
+if (result.ok) {
+  // 仅在服务端保留 result.state。玩家标识必须来自认证会话。
+  const view = viewFor(result.state, session.member.id);
+  // 仅向该玩家的连接发送非空 view。
+}
+```
+
+自定义时用完整的 `counts` 替换默认角色数量。保存前用 `validateBoard` 检查输入，采用返回的生效板子并展示警告。房主权限、全员准备、同一房间重复开局拦截和消息推送由后续房间接入阶段负责。
 
 ## 验证与构建
 
