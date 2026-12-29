@@ -1,12 +1,34 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { io, type Socket } from "socket.io-client";
-import type { Command, Events, Requests, Room, Game } from "@tablio/contracts";
+import {
+  personalCode,
+  type Command,
+  type Events,
+  type Requests,
+  type Room,
+  type Game,
+  type PersonalCode,
+  type MatchView,
+} from "@tablio/contracts";
 import { Lobby, initialName } from "./Lobby";
+import { savedAvatar } from "./Avatar";
 import { RoomScreen } from "./RoomScreen";
+import { MatchScreen } from "./MatchScreen";
 import s from "./app.module.css";
 
 const socket: Socket<Events, Requests> = io({ autoConnect: false });
+const personalKey = "tablio.personalCode";
+const standbyKey = "tablio.nextSession";
+function savedCode(): PersonalCode | null {
+  try {
+    const raw = sessionStorage.getItem(personalKey);
+    if (!raw) return null;
+    return personalCode.safeParse(JSON.parse(raw)).data ?? null;
+  } catch {
+    return null;
+  }
+}
 function destination() {
   const path = location.pathname;
   return path.startsWith("/r/")
@@ -16,12 +38,33 @@ function destination() {
 function App() {
   const [games, setGames] = useState<Game[]>([]);
   const [online, setOnline] = useState(false);
-  const [room, setRoom] = useState<Room | null>(null);
+  const [snapshot, setRoom] = useState<Room | null>(null);
+  const [avatars, setAvatars] = useState<Record<string, string>>({});
+  const room = useMemo(
+    () =>
+      snapshot && {
+        ...snapshot,
+        members: snapshot.members.map((m) => ({
+          ...m,
+          avatar: avatars[m.id] ?? null,
+        })),
+      },
+    [snapshot, avatars],
+  );
+  const [match, setMatch] = useState<MatchView | null>(null);
+  const [parked, setParked] = useState(false);
   const [id, setId] = useState("");
+  const [personal, setPersonal] = useState(savedCode);
+  function remember(value: PersonalCode | null) {
+    if (value) sessionStorage.setItem(personalKey, JSON.stringify(value));
+    else sessionStorage.removeItem(personalKey);
+    setPersonal(value);
+  }
   const [route, setRoute] = useState(destination);
   const [error, setError] = useState("");
   const [joinError, setJoinError] = useState("");
   const [busy, setBusy] = useState(false);
+  const moving = useRef(false);
   const [pending, setPending] = useState(!!sessionStorage.getItem("token"));
   const [inviteError, setInviteError] = useState("");
   function navigate(inviteId = "") {
@@ -33,24 +76,53 @@ function App() {
   }
   function clear() {
     sessionStorage.removeItem("token");
+    sessionStorage.removeItem(standbyKey);
+    remember(null);
     setRoom(null);
+    setAvatars({});
+    setMatch(null);
+    setParked(false);
     setId("");
     setPending(false);
   }
-  function send(data: Command) {
-    setBusy(true);
+  function send(data: Command, done?: (error?: string) => void, retry = true) {
+    // The room server processes commands in order. Only throttle more moves
+    // while waiting for a seat, so the whole room doesn't blink or lose focus.
+    if (data.type === "seat") {
+      if (moving.current) return;
+      moving.current = true;
+    } else setBusy(true);
     setError("");
     setJoinError("");
     setInviteError("");
     socket.timeout(5000).emit("command", data, (err, result) => {
-      setBusy(false);
+      if (data.type === "seat") moving.current = false;
+      else setBusy(false);
       if (err) {
-        setError("连接超时，正在重新连接");
+        if (retry && data.type === "match.action" && socket.connected) {
+          send(data, done, false);
+          return;
+        }
+        const message = "连接超时，正在重新连接";
+        if (done) done(message);
+        else setError(message);
         if (socket.connected) socket.disconnect().connect();
         return;
       }
       if (!result.ok) {
-        if (data.type === "resume") {
+        if (
+          data.type === "resume" &&
+          result.code === "INVALID_SESSION" &&
+          retry
+        ) {
+          const token = sessionStorage.getItem(standbyKey);
+          if (token && token !== data.token) {
+            send({ type: "resume", token }, done, false);
+            return;
+          }
+        }
+        if (done) done(result.error);
+        else if (data.type === "resume") {
           clear();
           if (destination()) setInviteError(result.error);
           else setError(result.error);
@@ -60,20 +132,38 @@ function App() {
         return;
       }
       if (result.session) {
-        const { token, id, inviteId } = result.session;
+        const { token, id, inviteId, recoveryVersion, standbyToken } =
+          result.session;
+        if (standbyToken) sessionStorage.setItem(standbyKey, standbyToken);
+        else sessionStorage.removeItem(standbyKey);
+        const saved = savedCode();
+        if (
+          !recoveryVersion ||
+          saved?.version !== recoveryVersion ||
+          saved.memberId !== id
+        )
+          remember(null);
         sessionStorage.setItem("token", token);
         setId(id);
+        setParked(false);
         setPending(false);
         if (data.type !== "resume") navigate(inviteId);
       }
       if (data.type === "leave") {
-        clear();
+        if (result.parked) {
+          setParked(true);
+          setMatch(null);
+        } else clear();
         navigate();
       }
+      done?.();
     });
   }
   useEffect(() => {
+    let sequence = 0;
+    let inGame = false;
     function connect() {
+      sequence = 0;
       setOnline(true);
       const token = sessionStorage.getItem("token");
       if (token) {
@@ -82,10 +172,67 @@ function App() {
       }
     }
     socket.on("catalog", setGames);
+    socket.on("avatars", setAvatars);
     socket.on("connect", connect);
-    socket.on("disconnect", () => setOnline(false));
-    socket.on("snapshot", setRoom);
+    socket.on("disconnect", () => {
+      setOnline(false);
+      setMatch(null);
+      inGame = false;
+    });
+    socket.on("match.deal", ({ token, personal, standbyToken }) => {
+      sessionStorage.setItem("token", token);
+      sessionStorage.setItem(standbyKey, standbyToken);
+      remember(personal);
+    });
+    socket.on(
+      "match.view",
+      ({ sequence: next, connection, view, code, inviteId }) => {
+        if (connection !== socket.id || next <= sequence) return;
+        sequence = next;
+        inGame = true;
+        if (view.phase === "result" || savedCode()?.matchId !== view.matchId)
+          remember(null);
+        setRoom({
+          gameId: "werewolf",
+          mode: view.mode,
+          narratorId: view.narratorId,
+          code,
+          inviteId,
+          matchId: view.matchId,
+          phase: view.phase === "result" ? "result" : "playing",
+          capacity: view.board.size,
+          hostId: view.hostId ?? "",
+          locked: true,
+          allowSeats: false,
+          members: view.players.map((p) => ({
+            id: p.memberId,
+            name: p.name,
+            seat: p.seat,
+            online: !view.offline?.includes(p.seat),
+            ready: false,
+          })),
+        });
+        setMatch(view);
+        setError("");
+      },
+    );
+    function resync() {
+      if (inGame && socket.connected && document.visibilityState === "visible")
+        socket.timeout(5000).emit("command", { type: "match.sync" }, () => {});
+    }
+    document.addEventListener("visibilitychange", resync);
+    socket.on("personalCode", remember);
+    socket.on("snapshot", (next) => {
+      setMatch(null);
+      inGame = false;
+      sequence = 0;
+      if (!next?.matchId || savedCode()?.matchId !== next.matchId)
+        remember(null);
+      setRoom(next);
+    });
     socket.on("removed", (reason) => {
+      inGame = false;
+      sequence = 0;
       clear();
       navigate();
       setError(reason);
@@ -97,6 +244,7 @@ function App() {
     window.addEventListener("popstate", onPop);
     socket.connect();
     return () => {
+      document.removeEventListener("visibilitychange", resync);
       window.removeEventListener("popstate", onPop);
       socket.removeAllListeners();
       socket.disconnect();
@@ -109,6 +257,7 @@ function App() {
       type: "invite",
       inviteId: route,
       name: me?.name ?? initialName(),
+      avatar: me ? me.avatar : savedAvatar(),
       replace: !!me,
     });
   }
@@ -165,11 +314,45 @@ function App() {
     );
   }
   const game = games.find((g) => g.id === room?.gameId);
+  if (
+    room &&
+    me &&
+    route &&
+    (room.phase === "playing" || room.phase === "result")
+  ) {
+    if (!match || !online || pending)
+      return (
+        <main className={s.notice} role="status">
+          正在恢复对局…
+        </main>
+      );
+    return (
+      <MatchScreen
+        key={match.matchId}
+        {...{ me, room, send, disabled, error }}
+        view={match}
+        personal={
+          personal?.memberId === id && personal.matchId === match.matchId
+            ? personal
+            : null
+        }
+        onBack={() => navigate()}
+      />
+    );
+  }
   if (room && me && route && game)
     return (
       <RoomScreen
         key={room.inviteId}
         {...{ room, me, game, send, disabled, error, online }}
+        personal={
+          online &&
+          !pending &&
+          personal?.memberId === id &&
+          personal.matchId === room.matchId
+            ? personal
+            : null
+        }
         onBack={() => navigate()}
       />
     );
@@ -178,15 +361,15 @@ function App() {
       games={games}
       joinError={joinError}
       clearJoinError={() => setJoinError("")}
-      memberName={me?.name}
-      onRename={async (name) => {
+      member={me}
+      onSaveProfile={async (name, avatar) => {
         setError("");
         setJoinError("");
         if (!me) return;
         try {
           const result = await socket
             .timeout(5000)
-            .emitWithAck("command", { type: "rename", name });
+            .emitWithAck("command", { type: "rename", name, avatar });
           if (!result.ok) return result.error;
         } catch {
           return "连接超时，请重试";
@@ -196,7 +379,18 @@ function App() {
       disabled={disabled}
       error={error}
       room={room && me ? room : null}
-      onReturn={() => navigate(room?.inviteId)}
+      onReturn={() => {
+        if (parked) {
+          const token = sessionStorage.getItem("token");
+          if (token)
+            send({ type: "resume", token }, (message) => {
+              if (message) {
+                clear();
+                setError(message);
+              } else navigate(room?.inviteId);
+            });
+        } else navigate(room?.inviteId);
+      }}
       send={send}
     />
   );

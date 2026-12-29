@@ -55,6 +55,125 @@ async function rename(page: Page, name: string) {
   await expect(page.getByRole("dialog")).toBeHidden();
 }
 
+test("头像预览、保存、好友同步与恢复默认", async ({ page, browser }) => {
+  await page.setViewportSize({ width: 320, height: 690 });
+  await page.goto("/");
+  const profile = page.getByRole("button", { name: /修改昵称/ });
+  const original = await profile.locator("img").getAttribute("src");
+  await profile.click();
+  const portrait = page.getByRole("button", { name: "上传头像" });
+  await expect(portrait).toHaveText("");
+  await page.screenshot({ path: "test-results/avatar-default.png" });
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    portrait.click(),
+  ]);
+  const input = page.getByLabel("选择头像图片");
+  await chooser.setFiles({
+    name: "bad.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("bad"),
+  });
+  await expect(page.getByRole("alert")).toContainText("无法读取");
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 240;
+    canvas.height = 120;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#ff8357";
+    ctx.fillRect(60, 0, 120, 120);
+    ctx.fillStyle = "#182051";
+    ctx.fillRect(94, 36, 9, 14);
+    ctx.fillRect(137, 36, 9, 14);
+    ctx.fillRect(105, 70, 30, 6);
+    return canvas.toDataURL().split(",")[1];
+  });
+  const png = {
+    name: "face.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(data, "base64"),
+  };
+  await input.setInputFiles(png);
+  await expect(page.getByRole("button", { name: "更换头像" })).toBeVisible();
+  await page.screenshot({ path: "test-results/avatar-editor.png" });
+  await page.getByText("取消").click();
+  await expect(profile.locator("img")).toHaveAttribute("src", original!);
+  await profile.click();
+  await input.setInputFiles(png);
+  await page.getByLabel("我的昵称").fill("橘子");
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(profile.locator("img")).toHaveAttribute(
+    "src",
+    /^data:image\/jpeg;base64,/,
+  );
+  const avatar = await profile.locator("img").getAttribute("src");
+  expect(avatar!.length).toBeLessThanOrEqual(12 * 1024);
+  await page.reload();
+  await expect(profile.locator("img")).toHaveAttribute("src", avatar!);
+  await page.getByRole("button", { name: "创建房间" }).click();
+  await expect(page.locator("h2")).toBeVisible();
+  const friend = await browser.newPage();
+  try {
+    await friend.goto(page.url());
+    const host = friend
+      .getByRole("button", { name: /橘子.*房主/ })
+      .locator("img");
+    await expect(host).toHaveAttribute("src", avatar!);
+    await page.getByRole("button", { name: /^5 号 换座/ }).click();
+    await expect(
+      friend.getByRole("button", { name: /^5 号 橘子/ }).locator("img"),
+    ).toHaveAttribute("src", avatar!);
+    await friend.reload();
+    await expect(host).toHaveAttribute("src", avatar!);
+    await page.getByRole("button", { name: "返回大厅并保留座位" }).click();
+    await profile.click();
+    await page.getByRole("button", { name: "恢复默认" }).click();
+    await page.getByRole("button", { name: "保存" }).click();
+    await expect(host).toHaveAttribute("src", original!);
+    await expect(profile.locator("img")).toHaveAttribute("src", original!);
+  } finally {
+    await friend.close();
+  }
+});
+
+test("换座请求期间其他空位的尺寸、位置和样式保持不变", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "创建房间" }).click();
+  const seats = page.getByRole("group", { name: "房间座位" });
+  const target = seats.getByRole("button", { name: /^3 号 换座/ });
+  await expect(target).toBeEnabled();
+  const samples = await seats.evaluate(async (grid) => {
+    const buttons = grid.querySelectorAll("button");
+    const sample = () =>
+      [buttons[1], buttons[3], buttons[4], buttons[5]].map((button) =>
+        [button, button.firstElementChild!].map((el) => {
+          const style = getComputedStyle(el);
+          return [
+            el.getBoundingClientRect().toJSON(),
+            style.backgroundColor,
+            style.border,
+            style.boxShadow,
+            style.opacity,
+            style.transform,
+          ];
+        }),
+      );
+    const frames = [sample()];
+    const observer = new MutationObserver(() => frames.push(sample()));
+    observer.observe(grid, { attributes: true, subtree: true });
+    buttons[2].click();
+    for (let i = 0; i < 120 && !buttons[2].querySelector("img"); i++)
+      await new Promise(requestAnimationFrame);
+    observer.disconnect();
+    frames.push(sample());
+    return frames;
+  });
+  await expect(
+    seats.getByRole("button", { name: /^3 号 .*房主/ }),
+  ).toBeVisible();
+  expect(new Set(samples.map((frame) => JSON.stringify(frame))).size).toBe(1);
+});
+
 test("昵称保存、取消，游戏列表独立滚动", async ({ page }) => {
   await page.goto("/");
   await rename(page, "阿七");

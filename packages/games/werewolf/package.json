@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./engine": {
+      "types": "./src/engine.ts",
       "node": "./src/engine.ts"
     }
   },

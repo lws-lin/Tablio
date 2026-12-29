@@ -1,20 +1,26 @@
 import { Icon, Logo } from "./Pieces";
 import { useRef, useState } from "react";
-import type { Command, Room, Game } from "@tablio/contracts";
+import type { Room, Game, Member, PlayMode } from "@tablio/contracts";
+import { ModePicker } from "./Hosting";
+import { Avatar, savedAvatar, saveAvatar, thumbnail } from "./Avatar";
 import styles from "./lobby.module.css";
+import { RecoverSeat, type Send } from "./Recovery";
 
 type Props = {
   games: Game[];
   joinError: string;
   clearJoinError: () => void;
-  memberName?: string;
-  onRename: (name: string) => Promise<string | undefined>;
+  member?: Member;
+  onSaveProfile: (
+    name: string,
+    avatar: string | null,
+  ) => Promise<string | undefined>;
   online: boolean;
   disabled: boolean;
   error: string;
   room: Room | null;
   onReturn: () => void;
-  send: (command: Extract<Command, { type: "create" | "join" }>) => void;
+  send: Send;
 };
 
 export function initialName() {
@@ -28,8 +34,8 @@ export function Lobby({
   games,
   joinError,
   clearJoinError,
-  memberName,
-  onRename,
+  member,
+  onSaveProfile,
   online,
   disabled,
   error,
@@ -38,25 +44,50 @@ export function Lobby({
   send,
 }: Props) {
   const [selected, setSelected] = useState<Game>();
+  const [mode, setMode] = useState<PlayMode>("online");
   const rules = useRef<HTMLDialogElement>(null);
   const [savedName, setName] = useState(initialName);
-  const name = memberName ?? savedName;
+  const [localAvatar, setLocalAvatar] = useState(savedAvatar);
+  const name = member?.name ?? savedName;
+  const avatar = member ? (member.avatar ?? null) : localAvatar;
+  const fixed = room?.phase === "playing" || room?.phase === "result";
   const editor = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [draftAvatar, setDraftAvatar] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [reading, setReading] = useState(false);
   const [issue, setIssue] = useState("");
-  async function saveName() {
+  async function chooseImage(file: File) {
+    setIssue("");
+    setReading(true);
+    try {
+      setDraftAvatar(await thumbnail(file));
+    } catch (e) {
+      setIssue(e instanceof Error ? e.message : "无法读取图片");
+    } finally {
+      setReading(false);
+    }
+  }
+  async function saveProfile() {
     const value = draft.trim();
-    if (!value || saving) return;
+    if (!value || saving || reading || fixed || (room && disabled)) return;
     setSaving(true);
-    const message = await onRename(value);
+    const message = await onSaveProfile(value, draftAvatar);
     setSaving(false);
     if (message) {
       setIssue(message);
       return;
     }
+    try {
+      saveAvatar(draftAvatar);
+      localStorage.setItem("tablio.nickname", value);
+    } catch {
+      setIssue("浏览器存储空间不足，无法在本机保存");
+      return;
+    }
     setName(value);
-    localStorage.setItem("tablio.nickname", value);
+    setLocalAvatar(draftAvatar);
     editor.current?.close();
   }
   const [code, setCode] = useState("");
@@ -67,26 +98,32 @@ export function Lobby({
     localStorage.setItem("tablio.nickname", nickname);
     send(
       type === "create"
-        ? { type, gameId, name: nickname }
-        : { type, code, name: nickname },
+        ? { type, gameId, name: nickname, avatar, mode }
+        : { type, code, name: nickname, avatar },
     );
   }
   return (
     <main className={styles.lobby}>
       <header>
         <Logo />
+        {!room && (
+          <RecoverSeat initialCode={code} send={send} disabled={disabled} />
+        )}
         <button
           className={styles.nickname}
-          aria-label={"修改昵称，当前昵称 " + name}
-          title={name + " · 修改昵称"}
+          disabled={fixed}
+          aria-label={
+            fixed ? "本局昵称 " + name : "修改昵称和头像，当前昵称 " + name
+          }
+          title={name + (fixed ? " · 本局资料已锁定" : " · 修改昵称和头像")}
           onClick={() => {
             setDraft(name);
+            setDraftAvatar(avatar);
             setIssue("");
             editor.current?.showModal();
-            editor.current?.querySelector("input")?.select();
           }}
         >
-          <span aria-hidden="true">{Array.from(name)[0]}</span>
+          <Avatar image={avatar} size={32} />
           <b>{name}</b>
           <svg
             width="16"
@@ -103,46 +140,99 @@ export function Lobby({
       </header>
       <dialog
         ref={editor}
+        className={styles.profile}
         aria-labelledby="edit-title"
         onCancel={(e) => {
-          if (saving) e.preventDefault();
+          if (saving || reading) e.preventDefault();
         }}
       >
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void saveName();
+            void saveProfile();
           }}
         >
-          <h3 id="edit-title">修改昵称</h3>
-          <label>
-            我的昵称
+          <h3 id="edit-title">玩家资料</h3>
+          <div className={styles.profileRow}>
             <input
-              maxLength={12}
-              value={draft}
-              disabled={saving}
+              ref={fileInput}
+              type="file"
+              hidden
+              aria-label="选择头像图片"
+              accept="image/jpeg,image/png,image/webp"
+              disabled={saving || reading}
               onChange={(e) => {
-                setDraft(e.target.value);
-                setIssue("");
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void chooseImage(file);
               }}
             />
-          </label>
+            <button
+              type="button"
+              className={styles.portrait}
+              aria-label={
+                reading ? "正在处理头像" : draftAvatar ? "更换头像" : "上传头像"
+              }
+              title={draftAvatar ? "更换头像" : "上传头像"}
+              disabled={saving || reading}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Avatar image={draftAvatar} size={68} />
+              <span>{reading ? "…" : <Icon name="camera" />}</span>
+            </button>
+            <label>
+              我的昵称
+              <span aria-hidden="true">{draft.length}/12</span>
+              <input
+                type="text"
+                maxLength={12}
+                value={draft}
+                disabled={saving}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  setIssue("");
+                }}
+              />
+            </label>
+          </div>
           <p>
             {room
-              ? "保存后，房间里的好友也会看到新昵称。"
-              : "最多 12 个字符，保存在此浏览器。"}
+              ? "保存后，房间里的好友也能看到更新。"
+              : "头像和昵称会保存在这个浏览器里。"}
           </p>
           {issue && <p role="alert">{issue}</p>}
           <div className={styles.actions}>
+            {draftAvatar && (
+              <button
+                type="button"
+                className={styles.revert}
+                disabled={saving || reading}
+                onClick={() => {
+                  setDraftAvatar(null);
+                  setIssue("");
+                }}
+              >
+                <Icon name="reset" />
+                恢复默认
+              </button>
+            )}
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || reading}
               className={styles.rules}
               onClick={() => editor.current?.close()}
             >
               取消
             </button>
-            <button disabled={saving || !draft.trim() || (!!room && disabled)}>
+            <button
+              disabled={
+                saving ||
+                reading ||
+                fixed ||
+                !draft.trim() ||
+                (!!room && disabled)
+              }
+            >
               保存
             </button>
           </div>
@@ -207,13 +297,29 @@ export function Lobby({
             <div className={styles.cover}>
               <span className={styles.badge}>
                 <Icon name="people" />
-                {game.capacity} 人
+                {game.formal ? "5–18" : game.capacity} 人
               </span>
               <h3>{game.title}</h3>
-              <span className={styles.genre}>{game.genre}</span>
+              <span className={styles.genre}>
+                {game.formal
+                  ? (room?.mode ?? mode) === "local"
+                    ? "线下同桌 · 语音主持"
+                    : "社交推理 · 自动主持"
+                  : game.genre}
+              </span>
             </div>
             <div className={styles.info}>
-              <small>试玩 · 选座与准备</small>
+              {game.formal && !room ? (
+                <ModePicker mode={mode} change={setMode} disabled={disabled} />
+              ) : (
+                <small>
+                  {game.formal
+                    ? room?.mode === "local"
+                      ? "线下同桌"
+                      : "线上异地"
+                    : "试玩 · 选座与准备"}
+                </small>
+              )}
               <button
                 className={styles.book}
                 aria-label="查看规则"
@@ -243,7 +349,8 @@ export function Lobby({
         ))}
         <dialog ref={rules} aria-labelledby="rules-title">
           <h3 id="rules-title">
-            {selected?.title} · {selected?.capacity} 人局
+            {selected?.title} · {selected?.formal ? "5–18" : selected?.capacity}{" "}
+            人局
           </h3>
           {selected?.rules.map((line) => (
             <p key={line}>{line}</p>

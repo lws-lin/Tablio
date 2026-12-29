@@ -39,16 +39,6 @@
   border: 1px solid #ffffff38;
   box-shadow: none;
 }
-.nickname span {
-  border-radius: 50%;
-  background: #b4ffce;
-  color: #232c66;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  flex: none;
-}
 .nickname b {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -265,7 +255,7 @@
 .lobby dialog label {
   font-size: 14px;
 }
-.lobby dialog input {
+.lobby dialog input:not([hidden]) {
   display: block;
   margin: 8px 0;
   width: 100%;
@@ -274,6 +264,72 @@
   padding: 10px;
   font-size: 16px;
   background: white;
+}
+.lobby dialog.profile {
+  padding: 19px;
+  width: min(92vw, 370px);
+}
+.profileRow {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 4px 0 15px;
+}
+.portrait {
+  position: relative;
+  border-radius: 50%;
+  flex: none;
+  background: #94efd4;
+  padding: 0;
+}
+.portrait span {
+  position: absolute;
+  bottom: -2px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border: 2px solid var(--ink);
+  background: var(--gold);
+  border-radius: 50%;
+  box-shadow: 0 1px var(--ink);
+}
+.portrait svg,
+.revert svg {
+  width: 16px;
+  height: 16px;
+}
+.profileRow label {
+  min-width: 0;
+  flex: 1;
+  font-weight: 750;
+}
+.profileRow label span {
+  float: right;
+  color: #776f93;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lobby .profileRow input[type="text"]:not([hidden]) {
+  border-radius: 15px;
+  background: #f1edff;
+  margin: 5px 0 0;
+  padding: 9px 12px;
+  font-weight: 750;
+}
+.lobby .profile p {
+  font-size: 12px;
+  color: #68617e;
+}
+.actions .revert {
+  color: #584994;
+  font-size: 12px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin-right: auto;
 }
 .lobby dialog [role="alert"] {
   color: #a23230;
@@ -327,5 +383,29 @@
   }
   .hero form button svg {
     display: none;
+  }
+}
+.lobby .recover {
+  margin-left: auto;
+  padding: 0 10px;
+  flex: none;
+  color: var(--paper);
+  background: #222e85;
+  border: 1px solid #ffffff38;
+  box-shadow: none;
+  font-size: 13px;
+}
+.recover svg {
+  color: var(--gold);
+}
+@media (max-width: 520px) {
+  .recover span {
+    display: none;
+  }
+  .lobby .recover {
+    padding: 0 9px;
+  }
+  .lobby .nickname {
+    min-width: 0;
   }
 }

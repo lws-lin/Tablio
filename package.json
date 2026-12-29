@@ -9,7 +9,10 @@
     "typecheck": "tsc --noEmit",
     "build": "pnpm typecheck && pnpm -r build",
     "test": "vitest run",
-    "start": "node apps/server/dist/index.js"
+    "start": "node apps/server/dist/index.js",
+    "db:generate": "pnpm --filter @tablio/server exec drizzle-kit generate",
+    "db:migrate": "pnpm --filter @tablio/server db:migrate",
+    "test:db": "pnpm --filter @tablio/server test:db"
   },
   "dependencies": {},
   "devDependencies": {

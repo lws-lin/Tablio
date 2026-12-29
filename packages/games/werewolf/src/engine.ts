@@ -1,6 +1,7 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import {
   actionEnvelope,
+  type ActionEnvelope,
   seatSchema,
   type Board,
   type PublicEvent,
@@ -24,6 +25,11 @@ import {
 } from "./state";
 export { viewFor } from "./views";
 export type { MatchState, TurnContext } from "./state";
+export const versions = {
+  rulesVersion: "1.0",
+  engineVersion: 3,
+  schemaVersion: 3,
+} as const;
 
 type StartInput = { board: unknown; players: readonly Seat[] };
 type StartResult =
@@ -100,9 +106,7 @@ export function createMatch(
     warnings,
     state: {
       matchId,
-      rulesVersion: "1.0",
-      engineVersion: 3,
-      schemaVersion: 3,
+      ...versions,
       phase: "deal",
       phaseId: 1,
       day: 1,
@@ -156,6 +160,13 @@ function success(prev: MatchState, state: MatchState): Transition {
   };
 }
 
+// The database and standalone engine must canonicalize retries identically.
+export function actionDigest({ phaseId, action }: ActionEnvelope) {
+  return createHash("sha256")
+    .update(JSON.stringify([phaseId, action]))
+    .digest("hex");
+}
+
 export function applyAction(
   state: MatchState,
   memberId: string,
@@ -170,9 +181,7 @@ export function applyAction(
   if (matchId !== state.matchId) return { ok: false, code: "STALE_MATCH" };
   const key = actor.seat + ":" + actionId;
   // Retrying a command must not require retaining its private text or old drafts.
-  const digest = createHash("sha256")
-    .update(JSON.stringify([phaseId, action]))
-    .digest("hex");
+  const digest = actionDigest(parsed.data);
   const receipt = state.receipts[key];
   if (receipt) {
     if (receipt !== digest) return { ok: false, code: "CONFLICT" };

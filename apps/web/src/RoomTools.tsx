@@ -2,6 +2,9 @@ import { useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { Room, Command } from "@tablio/contracts";
 import { Icon } from "./Pieces";
+import { Avatar } from "./Avatar";
+import { DevicePicker, ModePicker } from "./Hosting";
+import type { Send } from "./Recovery";
 import s from "./app.module.css";
 
 function inviteAddress(id: string) {
@@ -29,11 +32,13 @@ export function RoomTools({
   host,
   disabled,
   send,
+  children,
 }: {
   room: Room;
   host: boolean;
   disabled: boolean;
-  send: (command: Command) => void;
+  send: Send;
+  children?: React.ReactNode;
 }) {
   const invite = useRef<HTMLDialogElement>(null);
   const settings = useRef<HTMLDialogElement>(null);
@@ -58,6 +63,7 @@ export function RoomTools({
   return (
     <>
       <div className={s.tools}>
+        {children}
         {inLobby &&
           (room.locked ? (
             <small>房间已锁定</small>
@@ -137,6 +143,17 @@ export function RoomTools({
             <>
               {inLobby && (
                 <>
+                  {room.board && (
+                    <>
+                      <ModePicker
+                        mode={room.mode ?? "online"}
+                        disabled={disabled}
+                        change={(mode) => send({ type: "settings", mode })}
+                      />
+                      <p>切换模式后全员需重新准备</p>
+                      <DevicePicker {...{ room, send, disabled }} />
+                    </>
+                  )}
                   <label>
                     锁定加入
                     <input
@@ -164,6 +181,7 @@ export function RoomTools({
                     .sort((a, b) => a.seat - b.seat)
                     .map((m) => (
                       <div className={s.player} key={m.id}>
+                        <Avatar image={m.avatar} size={28} />
                         <span>
                           {m.seat} · {m.name}
                           {!m.online && "（离线）"}

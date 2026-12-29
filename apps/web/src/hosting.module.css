@@ -1,0 +1,172 @@
+.modes {
+  display: flex;
+  align-items: center;
+  margin-right: auto;
+  background: #eae5fa;
+  border-radius: 22px;
+  padding: 3px;
+}
+.modes.modes button {
+  margin: 0;
+  padding: 0 10px;
+  flex: 1;
+  gap: 4px;
+  background: transparent;
+  color: #564982;
+  min-height: 35px;
+  font-size: 13px;
+  border: 0;
+  box-shadow: none;
+}
+.modes button svg {
+  width: 16px;
+}
+.modes.modes button[aria-pressed="true"] {
+  background: #5142ad;
+  box-shadow: 0 2px var(--ink);
+  color: white;
+}
+@media (max-width: 365px) {
+  .modes.modes button {
+    padding: 0 6px;
+    gap: 2px;
+  }
+}
+.test,
+.cue,
+.devices summary {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.test {
+  justify-content: center;
+  margin: -4px 0 8px;
+  min-height: 34px;
+  font-size: 13px;
+  color: #58439f;
+  font-weight: 650;
+}
+.test button {
+  font-size: 12px;
+  min-height: 34px;
+  box-shadow: none;
+  border: none;
+  padding: 0 12px;
+  background: #ebe3ff;
+}
+.devices {
+  margin: 10px 0;
+  padding: 0 9px;
+  background: #eee9ff;
+  border-radius: 15px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.devices summary {
+  cursor: pointer;
+  min-height: 46px;
+  list-style: none;
+}
+.devices summary::-webkit-details-marker {
+  display: none;
+}
+.devices summary:after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+  margin: 0 6px 3px 0;
+}
+.devices[open] summary:after {
+  transform: rotate(225deg);
+}
+.devices summary b {
+  margin-left: auto;
+  color: #564790;
+  max-width: 48%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.devices > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  padding-bottom: 12px;
+}
+.devices.devices button[aria-pressed] {
+  margin: 0;
+  font-size: 13px;
+  min-height: 38px;
+  padding: 0 6px;
+  background: var(--paper);
+  border: 1px solid #c1b5e3;
+  box-shadow: none;
+}
+.devices button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.devices.devices button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--gold);
+}
+.devices button svg {
+  flex: none;
+  width: 15px;
+}
+.cue {
+  margin: -5px 0 16px;
+  gap: 11px;
+  background: #eae4ff;
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: 0 4px var(--ink);
+  padding: 10px 13px;
+  border-radius: 18px;
+  font-weight: 750;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.cue small {
+  color: #64539a;
+  display: block;
+  font-size: 12px;
+  margin-bottom: 1px;
+}
+.cueIcon,
+.actions button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  min-height: 36px;
+  border-radius: 50%;
+  padding: 0;
+}
+.cueIcon {
+  color: var(--gold);
+  background: #3b316e;
+}
+.actions {
+  display: flex;
+  margin-left: auto;
+  gap: 6px;
+}
+.actions button:last-child {
+  background: var(--paper);
+}
+@media (max-width: 395px) {
+  .cue {
+    gap: 7px;
+    padding: 9px;
+    font-size: 13px;
+  }
+  .cueIcon {
+    width: 30px;
+    min-height: 30px;
+  }
+}

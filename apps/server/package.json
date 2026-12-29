@@ -5,17 +5,22 @@
   "scripts": {
     "dev:lan": "tsx watch src/index.ts",
     "dev": "tsx watch src/index.ts",
-    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --external:fastify --external:socket.io --outfile=dist/index.js"
+    "build": "esbuild src/index.ts --bundle --platform=node --format=esm --external:fastify --external:socket.io --external:drizzle-orm --external:postgres --outfile=dist/index.js",
+    "db:migrate": "node --import tsx src/persistence/migrate.ts",
+    "test:db": "node --input-type=module -e \"if (!process.env.TEST_DATABASE_URL) throw Error('请指定独立的 TEST_DATABASE_URL')\" && vitest run src/persistence"
   },
   "dependencies": {
     "@tablio/contracts": "workspace:*",
     "@tablio/werewolf": "workspace:*",
+    "drizzle-orm": "~0.45.4",
     "fastify": "^5",
+    "postgres": "^3.4.12",
     "socket.io": "^4.8.1"
   },
   "devDependencies": {
-    "tsx": "^4",
+    "@tablio/testkit": "workspace:*",
+    "drizzle-kit": "~0.31.11",
     "esbuild": "^0.25",
-    "@tablio/testkit": "workspace:*"
+    "tsx": "^4"
   }
 }

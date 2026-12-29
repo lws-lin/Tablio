@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { networkInterfaces } from "node:os";
-const target = "http://127.0.0.1:3001";
+const target = "http://127.0.0.1:" + (process.env.TABLIO_API_PORT || "3001");
 const proxy = { "/api": target, "/socket.io": { target, ws: true } };
 const lan = process.env.TABLIO_LAN === "1";
 const addresses = Object.values(networkInterfaces())
