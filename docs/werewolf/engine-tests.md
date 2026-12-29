@@ -1,6 +1,37 @@
-# 05-D · 狼人杀引擎测试矩阵
+# 05-D · 狼人杀回归与发布验收
 
-依据[规则 V1.0](game-rules.md)与[引擎设计](engine-design.md)。05-C1 已用[引擎单测](../../packages/games/werewolf/src/engine.test.ts)覆盖 R01、R02、六人固定牌序和开局个人视图。05-C2 的[模拟对局测试](../../packages/games/werewolf/src/flow.test.ts)覆盖下表六人对局的引擎部分，以及狼票、女巫、自爆、插麦、平票 PK、平局、计时器和重复提交。双击开局、真实连接间的信息隔离与持久化需在房间和数据库接入后验收。
+依据[规则 V1.0](game-rules.md)与[引擎设计](engine-design.md)。以下为 2026-12-29 的本地验证结果。浏览器测试分两组执行，均包含大厅用例。
+
+| 检查 | 本轮结果 | 覆盖范围 |
+| --- | --- | --- |
+| `pnpm typecheck` | 通过 | 工作区 TypeScript 类型 |
+| `pnpm test` | 147 项通过 | 111 项狼人杀引擎、6 项体验房服务、20 项持久化、8 项正式房连接、2 项播报文本 |
+| Playwright 体验房 | 7 项通过 | [大厅](../../apps/web/e2e/lobby.e2e.ts)、[邀请与管理](../../apps/web/e2e/rooms.e2e.ts)、[换机](../../apps/web/e2e/recovery.e2e.ts) |
+| Playwright 正式房 | 11 项通过 | 大厅、[板子配置、换机、中止与再开局](../../apps/web/e2e/formal.e2e.ts)、[线下语音主持与六人对局](../../apps/web/e2e/table.e2e.ts) |
+
+按[数据库验收说明](persistence.md#数据库验收)创建独立测试库并导出 `TEST_DATABASE_URL`。安装本机 Chrome 后在项目根目录依次执行。
+
+```sh
+pnpm typecheck
+pnpm test
+pnpm --filter @tablio/web exec playwright test
+TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test
+```
+
+<a id="six-player"></a>
+
+## 重跑六人线下对局与截图
+
+```sh
+TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test table.e2e.ts
+```
+
+1. 脚本通过独立的测试服务和 PostgreSQL 测试库启动六个会话。房主指定 2 号播报，设置夜间 12 秒、女巫 8 秒、投票 7 秒。全员准备后由服务端随机发牌。
+2. 脚本分别读取每位玩家自己的身份，按实际牌序操作。双狼选中同一名平民，预言家查验一狼，女巫毒另一狼。天亮后发遗言、轮流发言并投票放逐最后一狼。核对复盘，再回到准备房。
+3. 浏览器记录语音合成调用。断言仅指定设备收到播报，私密操作不会重复触发公共提示，狼聊、查验、刀口和用药不进入播报。[文本测试](../../apps/web/src/narration.test.ts)另查警选死讯、平票和开枪隐私。
+4. `apps/web/test-results/six-player/` 下生成 15 张 PNG 和 `round.json`。后续 Playwright 运行会清理临时目录。[项目图集](screenshots/local-six/README.md)保留一次完整对局。每次发牌和发言顺序可能不同，更新图集时应将截图与两份图注一并核对。
+
+本机 Chrome 已单独通过中文语音合成的静音检查。六人脚本不会实际外放。真实手机音量、后台恢复、扫码和异地网络仍按[05-D 计划](../development-plan.md#acceptance)验收。
 
 ## 测试方法
 
@@ -15,12 +46,14 @@
 | 开枪隐私 | 交换猎人与平民座位后让他们同夜死亡。等待与超时放弃时，旁观玩家收到的视图分别完全一致 |
 
 - 规则单测使用 Vitest、手动时钟、指定牌序和预先给定的抽签序列。固定 actor、phaseId 和 actionId，断言状态、事件顺序及各玩家可见视图。
-- 集成测试使用独立 PostgreSQL 测试库、真实 Socket.IO 和测试客户端。逐连接检查实际消息，模拟断线、旧连接重发、回执丢失和进程恢复。
+- [数据库验收](persistence.md)使用独立 PostgreSQL 测试库和每例独立的 schema。房间集成测试使用真实 Socket.IO 和测试客户端。逐连接检查实际消息，模拟断线、旧连接重发、回执丢失和进程恢复。
 - 浏览器测试沿用 Playwright 的独立会话，保留现有大厅与房间用例。生产接口不得提供查看底牌、指定身份或跳过阶段的测试命令。
 
-## 贯穿用例：六人局从开局到复盘
+[开局与视图](../../packages/games/werewolf/src/engine.test.ts)覆盖预设和非法板子。[数据库测试](../../apps/server/src/persistence/postgres.test.ts)检查事务回滚、重启、计时器、技能队列、换机和过期清理。[正式房连接测试](../../apps/server/src/persistence/formal.test.ts)覆盖夜间消息隔离、中止投票、播报设备权限与移交。
 
-固定座位 1、2 狼人，3 预言家，4 女巫，5、6 平民。人数判定，无警长，关闭上帝视角和狼聊复盘。每一行都检查所有玩家视图。
+## 六人引擎用例 · 固定牌序
+
+[引擎脚本](../../packages/games/werewolf/src/flow.test.ts)固定 1、2 号狼人，3 号预言家，4 号女巫，5、6 号平民。人数判定，无警长，关闭上帝视角和狼聊复盘。下表描述固定牌序的验收目标。浏览器图集使用单独的随机牌局。
 
 | 步骤 | 操作 | 可观察结果 |
 | --- | --- | --- |
