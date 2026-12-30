@@ -10,6 +10,7 @@ import {
   type TurnContext,
 } from "./state";
 import { lockNight, resolveNight } from "./night";
+import { beginLocalNight, nextLocalStep } from "./localNight";
 import {
   finish,
   handleShot,
@@ -39,6 +40,7 @@ export function beginNight(s: MatchState, now: number) {
   s.votes = {};
   s.night = emptyNight();
   s.hadDeath = false;
+  if (s.mode === "local") return beginLocalNight(s, now);
   enter(s, "night", now, s.board.nightSeconds);
 }
 
@@ -292,6 +294,10 @@ export function endSpeech(s: MatchState, ctx: TurnContext) {
 }
 
 export function expire(s: MatchState, ctx: TurnContext) {
+  if (s.night.step) {
+    if (s.night.step.kind === "wake") return dawn(s, ctx);
+    return nextLocalStep(s, s.night.step, ctx);
+  }
   switch (s.phase) {
     case "deal":
       return beginNight(s, ctx.now);

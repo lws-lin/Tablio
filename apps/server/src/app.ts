@@ -40,7 +40,7 @@ export function createApp(
         formal: true,
         rules: [
           "支持 5～18 人。房主选择人数和角色，所有玩家确认本局板子后准备。",
-          "夜间按身份行动，白天发言、投票放逐。9 人起默认进行警长竞选。",
+          "夜间按身份行动，白天发言、投票放逐。10 人起默认开启警长竞选，房主可调整。",
           "默认 5～8 人采用人数判定，9 人起采用屠边。房主可调整获胜条件和阶段时长。",
           "掉线保留座位，换设备可在大厅用房间码和个人恢复码找回。",
         ],
@@ -264,6 +264,7 @@ export function createApp(
       if (
         c.type === "configure" ||
         c.type === "match.action" ||
+        c.type === "match.narrated" ||
         c.type === "match.pause" ||
         c.type === "match.abort" ||
         c.type === "match.ballot" ||

@@ -116,7 +116,10 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
       report,
     });
   }
-  async function prepare(settings: Partial<Board> = {}) {
+  async function prepare(
+    settings: Partial<Board> = {},
+    mode: Room["mode"] = "online",
+  ) {
     const board = { ...defaultBoard(settings.size ?? 6), ...settings };
     const players = Array.from({ length: board.size }, (_, i) => ({
       id: randomUUID(),
@@ -127,6 +130,7 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
     }));
     room = {
       gameId: "werewolf",
+      mode,
       code: "531246",
       inviteId: randomUUID(),
       hostId: players[0].id,
@@ -140,8 +144,11 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
     for (const player of players) lobbyTokens.set(player.id, randomUUID());
     roomId = await saveLobby(db, room, board, lobbyTokens);
   }
-  async function start(settings: Partial<Board> = {}) {
-    await prepare(settings);
+  async function start(
+    settings: Partial<Board> = {},
+    mode: Room["mode"] = "online",
+  ) {
+    await prepare(settings, mode);
     const ack = await lobby(1, { type: "start", version: 1 });
     if (!ack.ok) throw Error(ack.code);
     matchId = ack.matchId!;
@@ -248,6 +255,44 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
     expect(await db.select().from(matches)).toHaveLength(1);
     expect(await db.select().from(matchPlayers)).toHaveLength(6);
     expect(await db.select().from(matchEvents)).toHaveLength(1);
+  });
+
+  test("同桌开眼缓冲和操作进度跨重启保留，重播不能重新计时", async () => {
+    await start({}, "local");
+    await next("night");
+    await next("night");
+    expect(await view()).toMatchObject({
+      nightStep: { kind: "open", role: "wolf" },
+    });
+    const phaseId = (await view()).phaseId;
+    const receipt = () =>
+      runtime.send(roomId, {
+        type: "narrated",
+        matchId,
+        phaseId,
+        memberId: id(1),
+        connectionVersion: version(1),
+      });
+    expect(await receipt()).toEqual({ ok: true });
+    now += 300;
+    await restart(true);
+    expect(await view()).toMatchObject({ phaseId, deadlineAt: now + 500 });
+    expect(await receipt()).toEqual({ ok: true });
+    expect(runtime.timer(roomId)?.due).toBe(now + 500);
+    await next("night");
+    await act(1, { kind: "attack", targetSeat: 6 });
+    now += 5000;
+    await restart(true);
+    expect(await view(2)).toMatchObject({
+      nightStep: { kind: "act", role: "wolf" },
+      deadlineAt: now + 25000,
+      wolfTeam: { votes: [{ seat: 1, targetSeat: 6 }] },
+    });
+    expect(await view(3)).not.toHaveProperty("wolfTeam");
+    await next("night");
+    expect(await view(1)).toMatchObject({
+      nightStep: { kind: "close", role: "wolf" },
+    });
   });
 
   test("夜间检查点、解药回执与过期任务跨重启，未提交的时间不扣除", async () => {

@@ -14,7 +14,7 @@ async function capture(page: Page, stage: string) {
 }
 const phase = (page: Page, name: string) =>
   expect(page.getByRole("heading", { name, exact: true })).toBeVisible({
-    timeout: 18000,
+    timeout: 25000,
   });
 const spoken = (page: Page) =>
   page.evaluate(() => Reflect.get(window, "lines") as string[]);
@@ -47,7 +47,7 @@ test("六人同桌，指定一台设备主持，实际发牌、夜间、遗言�
   page,
   browser,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(105000);
   const names = ["狮子", "橘子", "可乐", "小满", "阿岚", "团子"];
   const players = [
     page,
@@ -69,6 +69,13 @@ test("六人同桌，指定一台设备主持，实际发牌、夜间、遗言�
             cancel: () => {},
             speak: (utterance: SpeechSynthesisUtterance) => {
               lines.push(utterance.text);
+              // Hold the opening until the test finishes checking all screens.
+              if (utterance.text.startsWith("狼人请睁眼")) {
+                Reflect.set(window, "finishOpening", () =>
+                  utterance.onend?.call(utterance, {} as SpeechSynthesisEvent),
+                );
+                return;
+              }
               utterance.onend?.call(utterance, {} as SpeechSynthesisEvent);
             },
           },
@@ -89,11 +96,11 @@ test("六人同桌，指定一台设备主持，实际发牌、夜间、遗言�
     }
     await expect(button(page, "试听")).toBeVisible();
     await button(page, "房间设置").click();
-    await page.locator("summary").filter({ hasText: "播报设备" }).click();
+    await page.getByRole("button", { name: /^播报设备/ }).click();
     await button(page, "2 号 · 橘子").click();
-    await expect(button(device, "试听")).toBeVisible();
-    await page.locator("summary").filter({ hasText: "播报设备" }).click();
     await capture(page, "02-device");
+    await button(page, "确认切换").click();
+    await expect(button(device, "试听")).toBeVisible();
     await button(page, "完成").click();
     await button(device, "试听").click();
     await expect.poll(() => spoken(device)).toHaveLength(1);
@@ -130,8 +137,35 @@ test("六人同桌，指定一台设备主持，实际发牌、夜间、遗言�
     const victim = roles.indexOf("平民") + 1;
     await capture(seer, "05-role");
     await Promise.all(players.map((p) => button(p, "确认身份").click()));
-    await phase(device, "夜间行动");
+    await phase(device, "天黑请闭眼");
     await capture(device, "06-night");
+    await expect(button(device, "身份与行动")).toHaveCount(0);
+    await phase(device, "狼人请睁眼");
+    await capture(device, "06-open");
+    for (const [width, height] of [
+      [320, 568],
+      [1280, 800],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect(page.getByRole("status")).toBeInViewport({ ratio: 1 });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+      ).toBe(0);
+      await capture(page, "06-open-" + width);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(button(wolves[0], "身份与行动")).toHaveCount(0);
+    await device.evaluate(() => Reflect.get(window, "finishOpening")());
+    await phase(device, "狼人行动");
+    await expect(
+      device.locator("main > div").filter({ has: device.locator("h1") }),
+    ).toContainText("0:12");
+    await capture(device, "06-wait");
+    await button(seer, "身份与行动").click();
+    await expect(seer.getByText(/本轮无需行动/)).toBeVisible();
+    await expect(seer.locator("section h2")).toHaveCount(0);
     const choose = async (p: Page, action: string, n: number) => {
       await p
         .locator("section button[aria-pressed]")
@@ -146,12 +180,40 @@ test("六人同桌，指定一台设备主持，实际发牌、夜间、遗言�
     await button(wolves[0], "跟我投").click();
     await expect(wolves[1].getByText(/号.*跟我投/)).toBeVisible();
     await capture(wolves[1], "07-wolves");
+    await button(page, "对局菜单").click();
+    await button(page, "暂停游戏").click();
+    await phase(device, "游戏暂停");
+    await expect
+      .poll(async () => (await spoken(device)).at(-1))
+      .toBe("游戏暂停。");
+    await expect(wolves[1].getByText(/跟我投/)).toHaveCount(0);
+    await button(page, "继续游戏").click();
+    await expect
+      .poll(async () => (await spoken(device)).at(-1))
+      .toContain("狼人请睁眼，继续行动");
+    await button(wolves[1], "身份与行动").click();
+    await expect(wolves[1].getByText(/号.*跟我投/)).toBeVisible();
+    await phase(wolves[1], "狼人请闭眼");
+    await expect(wolves[1].getByText(/跟我投/)).toHaveCount(0);
+    await capture(wolves[1], "07-closed");
+    await phase(seer, "预言家行动");
     await button(seer, "身份与行动").click();
     await choose(seer, "查验", seat(wolves[1]));
     await expect(seer.getByText(/查验目标/)).toContainText(
       seat(wolves[1]) + " 号",
     );
     await capture(seer, "08-seer");
+    await phase(seer, "确认查验结果");
+    const report = seer.getByText(/查验 \d+ 号 · 狼人/);
+    await expect(report).toBeVisible();
+    await expect(witch.getByText(/查验 \d+ 号/)).toHaveCount(0);
+    await capture(seer, "08-result");
+    await button(seer, "收起").click();
+    await expect(report).toHaveCount(0);
+    await button(seer, "查看结果").click();
+    await expect(report).toBeVisible();
+    await phase(seer, "预言家请闭眼");
+    await expect(report).toHaveCount(0);
     await phase(witch, "女巫行动");
     await button(witch, "身份与行动").click();
     await expect(witch.getByText(/今晚遇袭/)).toContainText(victim + " 号");
@@ -159,12 +221,18 @@ test("六人同桌，指定一台设备主持，实际发牌、夜间、遗言�
     await choose(witch, "用毒药", seat(wolves[0]));
     await expect(witch.getByText(/当前选择/)).toContainText("毒");
     await capture(witch, "10-potion");
+    await phase(device, "天亮请睁眼");
+    await expect(device.getByRole("status")).not.toContainText("出局");
+    await capture(device, "10-awake");
     await phase(device, "发表遗言");
     await capture(device, "11-dawn");
     async function endTurn(kind: string) {
       const line = page.getByRole("status").filter({ hasText: kind });
       await expect(line).toBeVisible();
       const n = Number((await line.innerText()).match(/请 (\d+) 号/)![1]);
+      await expect(
+        page.locator('button:has([aria-label="当前发言位"])'),
+      ).toHaveAttribute("aria-label", new RegExp("^" + n + " 号"));
       await button(players[n - 1], "结束发言").click();
       await expect(page.getByRole("status")).not.toContainText(
         "请 " + n + " 号",
@@ -200,8 +268,28 @@ test("六人同桌，指定一台设备主持，实际发牌、夜间、遗言�
     expect(lines.filter((l) => l.includes("天亮了"))).toHaveLength(1);
     expect(lines.filter((l) => l.includes("玩家发言"))).toHaveLength(4);
     expect(lines.at(-1)).toContain("好人阵营获胜");
-    expect(lines.join("")).not.toMatch(
-      /查验|跟我投|袭击|遇袭|毒药|解药|开枪|身份牌|队友/,
+    const night = lines.slice(
+      lines.findIndex((l) => l.includes("天黑了")),
+      lines.findIndex((l) => l.includes("天亮了")) + 1,
+    );
+    expect(night.map((l) => l.split(/[，。]/)[0])).toEqual([
+      "天黑了",
+      "狼人请睁眼",
+      "游戏暂停",
+      "游戏继续",
+      "狼人请闭眼",
+      "预言家请睁眼",
+      "预言家请确认查验结果",
+      "预言家请闭眼",
+      "女巫请睁眼",
+      "女巫请闭眼",
+      "天亮了",
+    ]);
+    expect(night.join("")).not.toMatch(
+      /\d|跟我投|遇袭|毒药|解药|开枪|身份牌|队友|好人|出局/,
+    );
+    expect(lines.findIndex((l) => l.includes("出局"))).toBeGreaterThan(
+      lines.indexOf(night.at(-1)!),
     );
     await writeFile(
       folder + "/round.json",

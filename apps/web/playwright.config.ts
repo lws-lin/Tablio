@@ -3,13 +3,24 @@ const formal = process.env.TABLIO_TEST_FORMAL === "1";
 const apiPort = formal ? "3274" : "3273";
 const webPort = formal ? "5274" : "5273";
 const baseURL = "http://127.0.0.1:" + webPort;
+const formalOnly = [
+  "**/formal.e2e.ts",
+  "**/voice.e2e.ts",
+  "**/table.e2e.ts",
+  "**/crowd.e2e.ts",
+  "**/twelve.e2e.ts",
+];
 export default defineConfig({
   testDir: "./e2e",
-  testMatch: formal
-    ? ["**/formal.e2e.ts", "**/lobby.e2e.ts", "**/table.e2e.ts"]
-    : "**/*.e2e.ts",
-  testIgnore: formal ? [] : ["**/formal.e2e.ts", "**/table.e2e.ts"],
-  use: { channel: "chrome", baseURL },
+  testMatch: formal ? [...formalOnly, "**/lobby.e2e.ts"] : "**/*.e2e.ts",
+  testIgnore: formal ? [] : formalOnly,
+  use: {
+    channel: "chrome",
+    baseURL,
+    launchOptions: {
+      args: ["--use-fake-device-for-media-stream", "--mute-audio"],
+    },
+  },
   // Never reuse the developer's live rooms or application database.
   webServer: [
     {

@@ -28,14 +28,17 @@ export class Table {
   clock: TurnContext = { now: 0, randomBelow: () => 0 };
   private counter = 0;
 
-  constructor(settings: Partial<Board> = {}) {
+  constructor(
+    settings: Partial<Board> = {},
+    mode: MatchState["mode"] = "online",
+  ) {
     const board = { ...defaultBoard(settings.size ?? 6), ...settings };
     const players = Array.from({ length: board.size }, (_, i) => ({
       seat: i + 1,
       memberId: member(i + 1),
       name: "玩家" + (i + 1),
     }));
-    const result = createMatch({ board, players }, deal);
+    const result = createMatch({ board, players, mode }, deal);
     if (!result.ok) throw Error(result.code);
     this.state = result.state;
   }

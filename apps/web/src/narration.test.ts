@@ -1,5 +1,24 @@
 import { expect, test } from "vitest";
-import { phasePrompt, publicAnnouncement } from "./narration";
+import { nightInstruction, phasePrompt, publicAnnouncement } from "./narration";
+
+test("线下开眼与闭眼口令只包含公开角色和操作说明", () => {
+  for (const [role, name] of [
+    ["guard", "守卫"],
+    ["wolf", "狼人"],
+    ["seer", "预言家"],
+    ["witch", "女巫"],
+  ] as const) {
+    const { prompt } = nightInstruction({ kind: "open", role });
+    expect(prompt).toContain(name + "请睁眼");
+    expect(prompt).not.toMatch(/号|死亡|出局|\d/);
+    expect(nightInstruction({ kind: "close", role }).prompt).toBe(
+      name + "请闭眼。",
+    );
+  }
+  expect(nightInstruction({ kind: "report", role: "seer" }).prompt).toBe(
+    "预言家请确认查验结果。",
+  );
+});
 
 test("开枪前统一播报等待，只有公开开枪后才出现枪手座位", () => {
   expect(phasePrompt("shot")).toBe(phasePrompt("resolution"));

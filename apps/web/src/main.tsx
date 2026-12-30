@@ -15,6 +15,7 @@ import { Lobby, initialName } from "./Lobby";
 import { savedAvatar } from "./Avatar";
 import { RoomScreen } from "./RoomScreen";
 import { MatchScreen } from "./MatchScreen";
+import { useRoomVoice } from "./OnlineVoice";
 import s from "./app.module.css";
 
 const socket: Socket<Events, Requests> = io({ autoConnect: false });
@@ -86,6 +87,13 @@ function App() {
     setPending(false);
   }
   function send(data: Command, done?: (error?: string) => void, retry = true) {
+    // An optional playback receipt must never block player input or queue
+    // itself for a reconnect. The server owns the fallback timer.
+    if (data.type === "match.narrated") {
+      if (socket.connected)
+        socket.timeout(5000).emit("command", data, () => {});
+      return;
+    }
     // The room server processes commands in order. Only throttle more moves
     // while waiting for a seat, so the whole room doesn't blink or lose focus.
     if (data.type === "seat") {
@@ -251,6 +259,21 @@ function App() {
     };
   }, []);
   const me = room?.members.find((m) => m.id === id);
+  const game = games.find((g) => g.id === room?.gameId);
+  const voice = useRoomVoice(
+    socket,
+    online &&
+      !pending &&
+      me &&
+      game?.formal &&
+      room?.mode === "online" &&
+      room.inviteId === route
+      ? route
+      : undefined,
+    match ? match.voice : room?.voice,
+    match,
+    me?.seat,
+  );
   const disabled = busy || !online || pending;
   function accept() {
     send({
@@ -313,7 +336,6 @@ function App() {
       </main>
     );
   }
-  const game = games.find((g) => g.id === room?.gameId);
   if (
     room &&
     me &&
@@ -329,7 +351,7 @@ function App() {
     return (
       <MatchScreen
         key={match.matchId}
-        {...{ me, room, send, disabled, error }}
+        {...{ me, room, send, disabled, error, voice }}
         view={match}
         personal={
           personal?.memberId === id && personal.matchId === match.matchId
@@ -344,7 +366,7 @@ function App() {
     return (
       <RoomScreen
         key={room.inviteId}
-        {...{ room, me, game, send, disabled, error, online }}
+        {...{ room, me, game, send, disabled, error, online, voice }}
         personal={
           online &&
           !pending &&

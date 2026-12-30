@@ -304,7 +304,7 @@ export function Lobby({
                 {game.formal
                   ? (room?.mode ?? mode) === "local"
                     ? "线下同桌 · 语音主持"
-                    : "社交推理 · 自动主持"
+                    : "自动主持 · 进房语音"
                   : game.genre}
               </span>
             </div>

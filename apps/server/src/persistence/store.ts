@@ -2,7 +2,12 @@ import { and, eq, lte, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { MatchView } from "@tablio/contracts";
 import { actionEnvelope } from "@tablio/contracts/werewolf";
-import { actionDigest, applyAction, viewFor } from "@tablio/werewolf/engine";
+import {
+  actionDigest,
+  applyAction,
+  narrationEnded,
+  viewFor,
+} from "@tablio/werewolf/engine";
 import {
   rooms,
   matches,
@@ -48,6 +53,7 @@ import {
 
 type PlayerCommand = { connectionVersion: number } & (
   | { type: "act"; memberId: string; raw: unknown }
+  | { type: "narrated"; memberId: string; matchId: string; phaseId: number }
   | { type: "abort"; memberId: string; matchId: string }
   | {
       type: "ballot";
@@ -331,6 +337,8 @@ export async function execute(
     }
     if (!game || !compatible(game))
       return { reply: fail("INCOMPATIBLE_SNAPSHOT") };
+    // Existing snapshots keep their current turn and adopt the room mode at next nightfall.
+    game.snapshot.mode ??= room.mode;
     const roster = await getRoster(tx, room);
     const f = { room, game, roster };
     const historyLength = game.snapshot.history.length;
@@ -412,7 +420,18 @@ export async function execute(
       } else if (!member.online) reply = fail("FORBIDDEN");
       else if (member.connectionVersion !== cmd.connectionVersion)
         reply = fail("STALE_CONNECTION");
-      else if (cmd.type === "abort" || cmd.type === "ballot") {
+      else if (cmd.type === "narrated") {
+        if (
+          room.mode !== "local" ||
+          member.id !== (room.narratorId ?? room.hostId)
+        )
+          reply = fail("FORBIDDEN");
+        else if (cmd.matchId !== game.id) reply = fail("STALE_MATCH");
+        else if (cmd.phaseId !== game.snapshot.phaseId)
+          reply = fail("STALE_PHASE");
+        else if (game.pausedMs !== null) reply = fail("PAUSED");
+        else if (narrationEnded(game.snapshot, now)) changed = true;
+      } else if (cmd.type === "abort" || cmd.type === "ballot") {
         const result = poll(f, member.seat, cmd, now);
         if (result === "close") {
           await abortRoom(tx, f);

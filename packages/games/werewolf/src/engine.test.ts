@@ -47,7 +47,7 @@ describe("R01 预设", () => {
         ...Object.fromEntries(gods.split(" ").map((r) => [r, 1])),
       };
       expect(board.counts).toEqual(expected);
-      expect(board.sheriff).toBe(size >= 9);
+      expect(board.sheriff).toBe(size >= 10);
       expect(board.victory).toBe(size >= 9 ? "eliminateGroup" : "parity");
       const result = createMatch({ board, players: seats(size) });
       if (!result.ok) throw Error(result.code);

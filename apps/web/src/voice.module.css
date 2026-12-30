@@ -1,0 +1,46 @@
+.bar {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  color: #574988;
+  background: #ede8ff;
+  border-radius: 20px;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 3px 14px;
+  min-height: 37px;
+  margin: -4px auto 10px;
+  font-size: 13px;
+  font-weight: 750;
+}
+.bar[data-live="true"] {
+  color: #135145;
+  background: #c0fae1;
+}
+.bar[data-queued="true"] {
+  color: var(--ink);
+  background: #ffe99d;
+  font-variant-numeric: tabular-nums;
+}
+.bar svg {
+  flex: none;
+  width: 17px;
+}
+.bar[data-game="true"] {
+  border: 2px solid var(--ink);
+  box-shadow: 0 3px var(--ink);
+  margin: -6px 0 15px;
+}
+.bar button {
+  font-size: 12px;
+  min-height: 34px;
+  box-shadow: 0 1px var(--ink);
+  margin: 0 -10px 0 3px;
+  padding: 0 12px;
+  background: var(--paper);
+}
+.bar[data-live="true"] button {
+  background: var(--gold);
+}

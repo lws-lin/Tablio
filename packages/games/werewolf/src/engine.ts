@@ -24,6 +24,7 @@ import {
   type TurnContext,
 } from "./state";
 export { viewFor } from "./views";
+export { narrationEnded } from "./localNight";
 export type { MatchState, TurnContext } from "./state";
 export const versions = {
   rulesVersion: "1.0",
@@ -31,7 +32,11 @@ export const versions = {
   schemaVersion: 3,
 } as const;
 
-type StartInput = { board: unknown; players: readonly Seat[] };
+type StartInput = {
+  board: unknown;
+  players: readonly Seat[];
+  mode?: MatchState["mode"];
+};
 type StartResult =
   | { ok: false; code: BoardError | "INVALID_SEATS" }
   | {
@@ -107,6 +112,7 @@ export function createMatch(
     state: {
       matchId,
       ...versions,
+      mode: input.mode ?? "online",
       phase: "deal",
       phaseId: 1,
       day: 1,

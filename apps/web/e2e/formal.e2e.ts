@@ -214,6 +214,14 @@ test("手机上选择 12 人变体、校验自定义角色和 18 人预设", asy
   const edit = page.getByRole("button", { name: /配置板子/ });
   await edit.click();
   const sheet = page.getByRole("dialog");
+  for (const size of [9, 10]) {
+    await button(page, size + " 人").click();
+    await sheet.getByRole("tab", { name: "规则" }).click();
+    const sheriff = sheet.getByRole("switch", { name: "警长竞选" });
+    await expect(sheriff).toBeChecked({ checked: size === 10 });
+    await expect(sheriff).toBeEnabled();
+    await sheet.getByRole("tab", { name: "角色" }).click();
+  }
   await button(page, "12 人").click();
   await button(page, "预女猎守").click();
   const wolves = sheet.getByRole("spinbutton", {

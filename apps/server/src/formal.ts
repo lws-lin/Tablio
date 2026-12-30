@@ -15,6 +15,7 @@ import type { Database } from "./persistence/database";
 import { productionClock, compatible } from "./persistence/clocks";
 import { rooms, members, matches } from "./persistence/schema";
 import { syncAvatars } from "./avatars";
+import { rights, VoiceLink, VoiceRoom } from "./voice";
 import { getRoster, lockRoom, type Reply as Result } from "./persistence/lobby";
 import { sessionDigest } from "./persistence/credentials";
 import {
@@ -69,6 +70,7 @@ function response(result: Result): Reply {
 type Peer = Socket<Requests, Events>;
 type Connection = Identity & {
   peer: Peer;
+  voice: VoiceLink;
   last?: string;
   standbyToken: string;
 };
@@ -81,12 +83,15 @@ export function attachFormal(
 ) {
   const active = new Map<string, Connection>();
   const bySocket = new Map<string, Connection>();
+  const calls = new Map<string, VoiceRoom>();
   const sequences = new WeakMap<Peer, number>();
   const updates = new Map<string, Promise<void>>();
   const pending = new Set<Promise<void>>();
   let stopping = false;
   function detach(s: Connection, reason?: string) {
     if (active.get(s.memberId) !== s) return;
+    s.voice.close();
+    if (!calls.get(s.roomId)?.members.size) calls.delete(s.roomId);
     active.delete(s.memberId);
     bySocket.delete(s.peer.id);
     if (reason) s.peer.emit("removed", reason);
@@ -121,10 +126,18 @@ export function attachFormal(
       }
       const { room, roster, game } = frame;
       const me = roster.find((p) => p.id === s.memberId);
-      if (!me?.online || me.connectionVersion !== s.connectionVersion) continue;
+      if (!me?.online || me.connectionVersion !== s.connectionVersion) {
+        s.voice.update("", 0);
+        continue;
+      }
       syncAvatars(s.peer, roster);
       if (room.status === "lobby") {
         const snapshot = publicLobby(room, roster);
+        snapshot.voice = s.voice.update(
+          "lobby",
+          me.seat,
+          room.mode === "online" ? rights() : undefined,
+        );
         const key = JSON.stringify(snapshot);
         if (key !== s.last) s.peer.emit("snapshot", snapshot);
         s.last = key;
@@ -135,12 +148,23 @@ export function attachFormal(
         game.roomId !== roomId ||
         !compatible(game) ||
         (game.expiresAt && game.expiresAt <= new Date())
-      )
+      ) {
+        s.voice.update("", 0);
         continue;
+      }
       const view = projectView(game, room.hostId, s.memberId, productionClock);
-      if (!view) continue;
+      if (!view) {
+        s.voice.update("", 0);
+        continue;
+      }
       const privatePhase = ["night", "witch", "deal"].includes(view.phase);
       view.mode = room.mode;
+      view.voice = s.voice.update(
+        game.id + "/" + view.phaseId,
+        me.seat,
+        rights(view),
+        view.deadlineAt,
+      );
       const narrator = room.narratorId ?? room.hostId;
       if (
         room.mode === "local" &&
@@ -172,7 +196,10 @@ export function attachFormal(
     const previous = updates.get(roomId) ?? Promise.resolve();
     const next = previous
       .then(() => publish(roomId))
-      .catch(() => console.error("对局视图刷新失败"));
+      .catch(() => {
+        for (const link of calls.get(roomId)?.members ?? []) link.update("", 0);
+        console.error("对局视图刷新失败");
+      });
     updates.set(roomId, next);
     void next.then(() => {
       if (updates.get(roomId) === next) updates.delete(roomId);
@@ -218,7 +245,21 @@ export function attachFormal(
       detach(old);
       refresh(old.roomId);
     }
+    const replaced = active.get(memberId);
+    if (replaced) detach(replaced, "座位已在另一台设备上恢复");
+    const call = calls.get(roomId) ?? new VoiceRoom();
+    const voice = new VoiceLink(
+      call,
+      (slot) => {
+        if (peer.connected) peer.emit("voice.slot", slot);
+      },
+      (id, seat, pcm) => {
+        if (peer.connected) peer.volatile.emit("voice.down", id, seat, pcm);
+      },
+    );
+    calls.set(roomId, call);
     const s = {
+      voice,
       roomId,
       memberId,
       connectionVersion,
@@ -318,6 +359,15 @@ export function attachFormal(
     const { memberId, roomId, connectionVersion } = current;
     const actor = { memberId, connectionVersion };
     switch (c.type) {
+      case "match.narrated":
+        return response(
+          await runtime.send(roomId, {
+            ...actor,
+            type: "narrated",
+            matchId: c.matchId,
+            phaseId: c.phaseId,
+          }),
+        );
       case "match.action":
         return response(
           await runtime.send(roomId, { ...actor, type: "act", raw: c }),
@@ -428,6 +478,15 @@ export function attachFormal(
   // Queue disconnect behind the last in-flight command on this socket.
   io.on("connection", (peer) => {
     peer.emit("catalog", catalog);
+    peer.on("voice.listen", (id, enabled, request) =>
+      bySocket.get(peer.id)?.voice.listen(id, enabled, request),
+    );
+    peer.on("voice.up", (id, pcm) => {
+      const current = bySocket.get(peer.id);
+      // Fail closed while the latest committed permissions are being read.
+      if (!current || stopping || updates.has(current.roomId)) return;
+      current.voice.send(id, pcm, productionClock.now());
+    });
     let tail = Promise.resolve();
     const windows = new Map<string, number[]>();
     function enqueue(work: () => Promise<void>) {
@@ -464,6 +523,7 @@ export function attachFormal(
       });
     });
     peer.on("disconnect", () => {
+      bySocket.get(peer.id)?.voice.close();
       enqueue(async () => {
         const current = bySocket.get(peer.id);
         if (current) await offline(current);

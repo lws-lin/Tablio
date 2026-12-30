@@ -54,6 +54,7 @@ export function viewFor(s: MatchState, viewerId: string): PlayerView | null {
       .filter((p) => p.revealed || seeAll)
       .map((p) => ({ seat: p.seat, role: p.card.role })),
     history: s.history,
+    ...(s.night.step && { nightStep: s.night.step }),
   };
   if (s.phase === "result" && s.outcome)
     view.result = { outcome: s.outcome, nights: s.nights };
@@ -78,11 +79,14 @@ export function viewFor(s: MatchState, viewerId: string): PlayerView | null {
     if (Object.hasOwn(s.votes, me.seat)) view.vote = s.votes[me.seat];
   }
   if (s.phase === "night" && me.alive) {
-    if (wolf)
+    if (view.actions.includes("wolfChat"))
       view.wolfTeam = { votes: ballots(s.night.attacks), chat: s.night.chat };
-    if (me.card.role === "seer")
+    if (
+      view.actions.includes("inspect") ||
+      (s.night.step?.kind === "report" && me.card.role === "seer")
+    )
       view.inspection = s.night.inspections[me.seat] ?? null;
-    if (me.card.role === "guard")
+    if (view.actions.includes("protect"))
       view.protection = s.night.protections[me.seat] ?? null;
   }
   if (s.phase === "witch" && me.alive && me.card.role === "witch") {

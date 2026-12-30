@@ -230,8 +230,16 @@ export type NightReport = {
 };
 
 export type DealView = BaseView & { phase: "deal"; confirmed: boolean };
+// Every seat sees the same sequence, including after the last player of a role dies.
+export type NightRole = "guard" | "wolf" | "seer" | "witch";
+export type NightStep =
+  | { kind: "sleep" }
+  | { kind: "wake" }
+  | { kind: "open" | "act" | "close"; role: NightRole }
+  | { kind: "report"; role: "seer" };
 export type PlayView = BaseView & {
   phase: Exclude<Phase, "deal"> | "resolution";
+  nightStep?: NightStep;
   day: number;
   alive: number[];
   sheriff: number | null;

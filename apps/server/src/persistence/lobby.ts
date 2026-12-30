@@ -176,7 +176,7 @@ export async function lobbyCommand(
     name,
   }));
   const start = createMatch(
-    { board: room.config, players },
+    { board: room.config, players, mode: room.mode },
     { now, randomBelow: clock.randomBelow, newMatchId: clock.newMatchId },
   );
   if (!start.ok) return { reply: fail(start.code) };

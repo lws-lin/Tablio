@@ -1,9 +1,8 @@
 import { useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import type { Room, Command } from "@tablio/contracts";
+import type { Room } from "@tablio/contracts";
 import { Icon } from "./Pieces";
-import { Avatar } from "./Avatar";
-import { DevicePicker, ModePicker } from "./Hosting";
+import { RoomMenu } from "./RoomMenu";
 import type { Send } from "./Recovery";
 import s from "./app.module.css";
 
@@ -44,10 +43,6 @@ export function RoomTools({
   const settings = useRef<HTMLDialogElement>(null);
   const link = useRef<HTMLInputElement>(null);
   const [feedback, setFeedback] = useState("");
-  const [confirm, setConfirm] = useState<{
-    label: string;
-    command: Command;
-  } | null>(null);
   const url = inviteAddress(room.inviteId);
   async function copy() {
     if (!url) return;
@@ -62,33 +57,43 @@ export function RoomTools({
   const inLobby = room.phase === "lobby";
   return (
     <>
-      <div className={s.tools}>
-        {children}
-        {inLobby &&
-          (room.locked ? (
-            <small>房间已锁定</small>
-          ) : (
+      <div className={s.roomStrip}>
+        <div className={s.roomCode}>
+          <b>房间码</b>
+          <h2>{room.code}</h2>
+        </div>
+        <div className={s.tools}>
+          {children}
+          {inLobby &&
+            (room.locked ? (
+              <small>房间已锁定</small>
+            ) : (
+              <button
+                aria-label="邀请好友"
+                title="邀请好友"
+                onClick={() => {
+                  setFeedback("");
+                  invite.current?.showModal();
+                }}
+              >
+                <Icon name="people" />
+                <span>
+                  邀请<span className={s.moreText}>好友</span>
+                </span>
+              </button>
+            ))}
+          {host && (
             <button
-              onClick={() => {
-                setFeedback("");
-                invite.current?.showModal();
-              }}
+              className={s.settings}
+              title="房间设置"
+              aria-label="房间设置"
+              onClick={() => settings.current?.showModal()}
             >
-              <Icon name="people" />
-              邀请好友
+              <Icon name="settings" />
+              <span>房间设置</span>
             </button>
-          ))}
-        {host && (
-          <button
-            onClick={() => {
-              setConfirm(null);
-              settings.current?.showModal();
-            }}
-          >
-            <Icon name="settings" />
-            房间设置
-          </button>
-        )}
+          )}
+        </div>
       </div>
       {inLobby && !room.locked && (
         <dialog className={s.panel} ref={invite} aria-label="邀请好友">
@@ -123,111 +128,7 @@ export function RoomTools({
         </dialog>
       )}
       {host && (
-        <dialog className={s.panel} ref={settings} aria-label="房间设置">
-          <h3>房间设置</h3>
-          {confirm ? (
-            <>
-              <p>确认{confirm.label}？</p>
-              <button onClick={() => setConfirm(null)}>取消</button>
-              <button
-                disabled={disabled}
-                onClick={() => {
-                  settings.current?.close();
-                  send(confirm.command);
-                }}
-              >
-                确认
-              </button>
-            </>
-          ) : (
-            <>
-              {inLobby && (
-                <>
-                  {room.board && (
-                    <>
-                      <ModePicker
-                        mode={room.mode ?? "online"}
-                        disabled={disabled}
-                        change={(mode) => send({ type: "settings", mode })}
-                      />
-                      <p>切换模式后全员需重新准备</p>
-                      <DevicePicker {...{ room, send, disabled }} />
-                    </>
-                  )}
-                  <label>
-                    锁定加入
-                    <input
-                      type="checkbox"
-                      checked={room.locked}
-                      disabled={disabled}
-                      onChange={(e) =>
-                        send({ type: "settings", locked: e.target.checked })
-                      }
-                    />
-                  </label>
-                  <label>
-                    允许换座
-                    <input
-                      type="checkbox"
-                      checked={room.allowSeats}
-                      disabled={disabled}
-                      onChange={(e) =>
-                        send({ type: "settings", allowSeats: e.target.checked })
-                      }
-                    />
-                  </label>
-                  {room.members
-                    .filter((m) => m.id !== room.hostId)
-                    .sort((a, b) => a.seat - b.seat)
-                    .map((m) => (
-                      <div className={s.player} key={m.id}>
-                        <Avatar image={m.avatar} size={28} />
-                        <span>
-                          {m.seat} · {m.name}
-                          {!m.online && "（离线）"}
-                        </span>
-                        <button
-                          disabled={disabled || !m.online}
-                          onClick={() =>
-                            setConfirm({
-                              label: "将房主转让给 " + m.name,
-                              command: { type: "transfer", id: m.id },
-                            })
-                          }
-                        >
-                          转让
-                        </button>
-                        <button
-                          disabled={disabled}
-                          onClick={() =>
-                            setConfirm({
-                              label: "移除 " + m.name,
-                              command: { type: "kick", id: m.id },
-                            })
-                          }
-                        >
-                          移除
-                        </button>
-                      </div>
-                    ))}
-                </>
-              )}
-              <button
-                className={s.danger}
-                disabled={disabled}
-                onClick={() =>
-                  setConfirm({
-                    label: "解散房间并让所有人返回大厅",
-                    command: { type: "close" },
-                  })
-                }
-              >
-                解散房间
-              </button>
-              <button onClick={() => settings.current?.close()}>完成</button>
-            </>
-          )}
-        </dialog>
+        <RoomMenu dialog={settings} {...{ room, host, disabled, send }} />
       )}
     </>
   );

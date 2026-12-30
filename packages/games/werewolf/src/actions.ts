@@ -32,6 +32,13 @@ export function actionsFor(s: MatchState, p: Player): ActionKind[] {
   if (s.phase === "lastWords")
     return speaker(s) === p.seat ? ["endSpeech"] : [];
   if (!p.alive) return [];
+  const step = s.night.step;
+  if (
+    step &&
+    (step.kind !== "act" ||
+      step.role !== (isWolf(p.card.role) ? "wolf" : p.card.role))
+  )
+    return [];
   const allowed: ActionKind[] = [];
   const canExplode = isWolf(p.card.role) && s.board.canExplode[p.card.role];
   switch (s.phase) {

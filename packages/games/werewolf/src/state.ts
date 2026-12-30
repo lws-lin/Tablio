@@ -1,6 +1,7 @@
 import type {
   Board,
   NightReport,
+  NightStep,
   Outcome,
   Phase,
   Potion,
@@ -21,6 +22,8 @@ export type RandomBelow = (limit: number) => number;
 export type TurnContext = { now: number; randomBelow: RandomBelow };
 
 export type Night = {
+  step?: NightStep;
+  narrated?: boolean;
   protections: Record<number, number | null>;
   attacks: Record<number, number | null>;
   inspections: Record<number, number>;
@@ -78,6 +81,7 @@ export type MatchState = {
   engineVersion: 3;
   schemaVersion: 3;
   board: Board;
+  mode?: "local" | "online";
   players: Player[];
   phase: Phase;
   phaseId: number;

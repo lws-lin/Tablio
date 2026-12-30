@@ -33,8 +33,7 @@
   }
 }
 .test,
-.cue,
-.devices summary {
+.cue {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -55,68 +54,12 @@
   padding: 0 12px;
   background: #ebe3ff;
 }
-.devices {
-  margin: 10px 0;
-  padding: 0 9px;
-  background: #eee9ff;
-  border-radius: 15px;
-  font-size: 14px;
-  font-weight: 700;
+.test span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.devices summary {
-  cursor: pointer;
-  min-height: 46px;
-  list-style: none;
-}
-.devices summary::-webkit-details-marker {
-  display: none;
-}
-.devices summary:after {
-  content: "";
-  width: 7px;
-  height: 7px;
-  border: solid currentColor;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
-  margin: 0 6px 3px 0;
-}
-.devices[open] summary:after {
-  transform: rotate(225deg);
-}
-.devices summary b {
-  margin-left: auto;
-  color: #564790;
-  max-width: 48%;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.devices > div {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-  padding-bottom: 12px;
-}
-.devices.devices button[aria-pressed] {
-  margin: 0;
-  font-size: 13px;
-  min-height: 38px;
-  padding: 0 6px;
-  background: var(--paper);
-  border: 1px solid #c1b5e3;
-  box-shadow: none;
-}
-.devices button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.devices.devices button[aria-pressed="true"] {
-  border-color: var(--ink);
-  background: var(--gold);
-}
-.devices button svg {
+.test svg {
   flex: none;
-  width: 15px;
 }
 .cue {
   margin: -5px 0 16px;
@@ -136,6 +79,13 @@
   display: block;
   font-size: 12px;
   margin-bottom: 1px;
+}
+.cue[data-night="true"] {
+  background: #322a68;
+  color: #fff7e1;
+}
+.cue[data-night="true"] small {
+  color: #c7befb;
 }
 .cueIcon,
 .actions button {
@@ -168,5 +118,15 @@
   .cueIcon {
     width: 30px;
     min-height: 30px;
+  }
+}
+@media (max-height: 735px) {
+  [data-large="true"] .cue {
+    padding-block: 5px;
+    margin-bottom: 10px;
+    font-size: 13px;
+  }
+  [data-large="true"] .cue small[data-optional="true"] {
+    display: none;
   }
 }

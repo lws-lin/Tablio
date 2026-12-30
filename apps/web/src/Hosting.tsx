@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MatchView, Member, PlayMode, Room } from "@tablio/contracts";
-import type { Send } from "./Recovery";
 import { Icon } from "./Pieces";
-import { phasePrompt, publicAnnouncement } from "./narration";
+import { nightInstruction, phasePrompt, publicAnnouncement } from "./narration";
+import type { Send } from "./Recovery";
 import s from "./hosting.module.css";
 
 export function ModePicker({
@@ -38,63 +38,6 @@ export function ModePicker({
   );
 }
 
-export function DevicePicker({
-  room,
-  send,
-  disabled,
-  privatePhase = false,
-}: {
-  room: Room;
-  send: Send;
-  disabled: boolean;
-  privatePhase?: boolean;
-}) {
-  const [error, report] = useState("");
-  const current = room.members.find((p) => p.id === room.narratorId);
-  const picker = useRef<HTMLDetailsElement>(null);
-  if (room.mode !== "local") return null;
-  return (
-    <details className={s.devices} ref={picker}>
-      <summary>
-        <Icon name="voice" />
-        播报设备
-        <b>
-          {current?.seat} 号 · {current?.name}
-        </b>
-      </summary>
-      {privatePhase && <p>看牌和夜间仅可切回房主设备。</p>}
-      <div>
-        {room.members
-          .filter((p) => !privatePhase || p.id === room.hostId)
-          .sort((a, b) => a.seat - b.seat)
-          .map((p) => (
-            <button
-              key={p.id}
-              disabled={disabled || !p.online}
-              aria-pressed={room.narratorId === p.id}
-              onClick={() => {
-                report("");
-                send(
-                  { type: "narrator", id: p.id, matchId: room.matchId },
-                  (message) => {
-                    if (message) report(message);
-                    else if (picker.current) picker.current.open = false;
-                  },
-                );
-              }}
-            >
-              <span>
-                {p.seat} 号 · {p.name}
-              </span>
-              {room.narratorId === p.id && <Icon name="check" />}
-            </button>
-          ))}
-      </div>
-      {error && <p role="alert">{error}</p>}
-    </details>
-  );
-}
-
 function useVoice() {
   const active = useRef<SpeechSynthesisUtterance | null>(null);
   const [failed, setFailed] = useState(false);
@@ -106,7 +49,7 @@ function useVoice() {
     window.speechSynthesis.cancel();
   }, []);
   const speak = useCallback(
-    (text: string) => {
+    (text: string, ended?: () => void) => {
       stop();
       if (!supported || document.hidden) return;
       setFailed(false);
@@ -118,7 +61,9 @@ function useVoice() {
         if (voice) line.voice = voice;
         active.current = line;
         line.onend = () => {
-          if (active.current === line) active.current = null;
+          if (active.current !== line) return;
+          active.current = null;
+          if (!document.hidden) ended?.();
         };
         line.onerror = () => {
           if (active.current !== line) return;
@@ -177,53 +122,92 @@ export function RoomVoice({ room, me }: { room: Room; me: Member }) {
   );
 }
 
-export function TableHost({ view, me }: { view: MatchView; me: Member }) {
+export function TableHost({
+  view,
+  me,
+  send,
+}: {
+  view: MatchView;
+  me: Member;
+  send: Send;
+}) {
   const mine = view.narratorId === me.id;
   const { speak, stop, supported, failed } = useVoice();
   const [muted, setMuted] = useState(false);
   const active = mine && !muted;
-  const isDeal = view.phase === "deal";
+  const step = view.phase === "deal" ? undefined : view.nightStep;
   const prompt = view.poll
     ? "请投票决定是否中止本局。"
     : view.paused
       ? "游戏暂停。"
-      : phasePrompt(view.phase, isDeal ? undefined : view.speaker);
-  const previous = useRef<{ key: string; length: number } | undefined>(
-    undefined,
-  );
-  const [caption, setCaption] = useState(prompt);
+      : step
+        ? nightInstruction(step).prompt
+        : phasePrompt(
+            view.phase,
+            view.phase === "deal" ? undefined : view.speaker,
+          );
+  const previous = useRef<
+    { key: string; length: number; interrupted: boolean } | undefined
+  >(undefined);
   const key =
-    view.phaseId + "/" + (view.poll?.id ?? (view.paused ? "paused" : "play"));
+    view.matchId +
+    "/" +
+    view.phaseId +
+    "/" +
+    (view.poll?.id ?? (view.paused ? "paused" : "play"));
+  const acting = step?.kind === "act" && !view.paused && !view.poll;
+  const [cue, setCue] = useState({ key, caption: prompt, silent: acting });
   useEffect(() => {
     const history = view.phase === "deal" ? [] : view.history;
     const last = previous.current;
     // Snapshots can change for private actions, chat and reconnects.
     // Only a new public stage may trigger the common speaker.
     if (last?.key === key) return;
-    previous.current = { key, length: history.length };
+    previous.current = {
+      key,
+      length: history.length,
+      interrupted: view.paused || !!view.poll,
+    };
     const news =
       last && !view.paused && !view.poll
         ? history.slice(last.length).map(publicAnnouncement).join("")
         : "";
-    setCaption(news + prompt);
-  }, [view, key, prompt]);
+    // An opening already includes the action instructions. After a pause
+    // or an unsuccessful abort vote the table needs a fresh audible cue.
+    const resuming = acting && last?.interrupted;
+    const line = resuming ? nightInstruction(step, true).prompt : prompt;
+    setCue({ key, caption: news + line, silent: acting && !resuming });
+  }, [view, key, prompt, acting, step]);
+  const caption = cue.key === key ? cue.caption : prompt;
+  const receipt = !!step && !acting && !view.paused && !view.poll;
+  const { matchId, phaseId } = view;
+  const replay = useCallback(() => {
+    speak(
+      caption,
+      receipt
+        ? () => send({ type: "match.narrated", matchId, phaseId })
+        : undefined,
+    );
+  }, [speak, caption, receipt, send, matchId, phaseId]);
   const lastSpoken = useRef("");
   useEffect(() => {
     if (!active) {
       lastSpoken.current = "";
       stop();
-    } else if (caption !== lastSpoken.current) {
-      lastSpoken.current = caption;
-      speak(caption);
+    } else if (key !== lastSpoken.current) {
+      stop();
+      if (cue.key !== key) return;
+      lastSpoken.current = key;
+      if (!cue.silent) replay();
     }
-  }, [active, caption, speak, stop]);
+  }, [active, key, cue, replay, stop]);
   return (
-    <div className={s.cue}>
+    <div className={s.cue} data-night={!!step}>
       <div className={s.cueIcon}>
         <Icon name={active && !failed && supported ? "voice" : "people"} />
       </div>
       <div>
-        <small>
+        <small data-optional={!mine || (supported && !failed && !muted)}>
           {mine
             ? !supported
               ? "本机不支持语音 · 文字主持"
@@ -246,11 +230,7 @@ export function TableHost({ view, me }: { view: MatchView; me: Member }) {
             <Icon name={muted ? "mute" : "voice"} />
           </button>
           {!muted && (
-            <button
-              title="重播提示"
-              aria-label="重播提示"
-              onClick={() => speak(caption)}
-            >
+            <button title="重播提示" aria-label="重播提示" onClick={replay}>
               <Icon name="reset" />
             </button>
           )}

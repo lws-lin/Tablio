@@ -50,7 +50,7 @@ export function defaultBoard(
     size,
     counts,
     victory: size < 9 ? "parity" : "eliminateGroup",
-    sheriff: size >= 9,
+    sheriff: size >= 10,
   });
 }
 

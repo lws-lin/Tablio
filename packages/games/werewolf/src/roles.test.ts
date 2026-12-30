@@ -371,11 +371,14 @@ test.each(Array.from({ length: 14 }, (_, i) => i + 5))(
   "%i 人预设无人操作可超时推进到第三轮平局",
   (size) => {
     const t = new Table({ size });
+    const electionDays: number[] = [];
     for (let i = 0; i < 100 && !t.state.outcome; i++) {
       const phase = t.state.phaseId;
       t.expire();
+      if (t.state.phase === "nomination") electionDays.push(t.state.day);
       expect(t.state.phaseId).toBeGreaterThan(phase);
     }
+    expect(electionDays).toEqual(size >= 10 ? [1] : []);
     expect(t.state).toMatchObject({
       day: 3,
       phase: "result",

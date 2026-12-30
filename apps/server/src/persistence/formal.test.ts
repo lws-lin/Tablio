@@ -90,6 +90,29 @@ describe.skipIf(!dbUrl)("正式房 Socket.IO", () => {
     );
     await expect.poll(() => a.view()?.narratorId).toBe(hostId);
     await expect.poll(() => b.view()?.narratorId).toBeUndefined();
+    for (const p of peers) await p.send(act(p, { kind: "confirm" }));
+    await expect
+      .poll(() => a.view())
+      .toMatchObject({ nightStep: { kind: "sleep" } });
+    const { phaseId, deadlineAt } = a.view()!;
+    const receipt = { type: "match.narrated" as const, matchId, phaseId };
+    expect((await b.send(receipt)).ok).toBe(false);
+    expect((await a.send({ ...receipt, phaseId: phaseId - 1 })).ok).toBe(false);
+    expect(
+      (await a.send({ type: "match.pause", matchId, paused: true })).ok,
+    ).toBe(true);
+    expect((await a.send(receipt)).ok).toBe(false);
+    expect(
+      (await a.send({ type: "match.pause", matchId, paused: false })).ok,
+    ).toBe(true);
+    expect((await a.send(receipt)).ok).toBe(true);
+    await expect
+      .poll(() => b.view()?.deadlineAt ?? Infinity)
+      .toBeLessThan(deadlineAt!);
+    await expect
+      .poll(() => b.view(), { timeout: 3500 })
+      .toMatchObject({ nightStep: { kind: "open", role: "wolf" } });
+    expect((await a.send(receipt)).ok).toBe(false);
   });
   test("播报成员退出后由房主接手，切回线上不再指定设备", async () => {
     const a = connect(),

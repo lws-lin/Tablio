@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MatchView } from "@tablio/contracts";
 import {
   isWolf,
@@ -46,7 +46,7 @@ export function IdentityCard({ view: v }: { view: MatchView }) {
           </b>
         )}
         {card.role === "seer" &&
-          card.inspections.map((i, n) => (
+          [...card.inspections].reverse().map((i, n) => (
             <b key={n}>
               查验 {i.seat} 号 · {i.camp === "wolf" ? "狼人" : "好人"}
             </b>
@@ -127,14 +127,15 @@ function WolfChat({
   disabled: boolean;
 }) {
   const [text, write] = useState("");
+  const messages = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const log = messages.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [team.chat.length]);
   return (
     <div className={s.chat}>
       <b>狼队频道</b> · {votes(team.votes, "空刀")}
-      <div
-        ref={(el) => {
-          if (el) el.scrollTop = el.scrollHeight;
-        }}
-      >
+      <div ref={messages}>
         {team.chat.map((line, i) => (
           <p key={i}>
             {line.seat} 号　{line.text}
@@ -238,7 +239,11 @@ export function Turn({
                               : "请选择行动";
   return (
     <div className={s.turn}>
-      <strong>{hint}</strong>
+      <strong>
+        {seat && selected.length && v.board.size >= 10
+          ? seat + " 号 · " + v.players.find((p) => p.seat === seat)?.name
+          : hint}
+      </strong>
       {v.attackTarget !== undefined && (
         <p>今晚遇袭 · {target(v.attackTarget, "无人")}</p>
       )}

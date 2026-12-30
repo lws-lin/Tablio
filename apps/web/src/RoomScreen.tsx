@@ -1,5 +1,5 @@
 import { Icon, Logo } from "./Pieces";
-import { Avatar } from "./Avatar";
+import { SeatGrid, SeatTile } from "./SeatGrid";
 import {
   canStart,
   type Game,
@@ -9,75 +9,66 @@ import {
 } from "@tablio/contracts";
 import { RoomTools } from "./RoomTools";
 import { RoomVoice } from "./Hosting";
+import type { RoomVoiceUI } from "./OnlineVoice";
 import { BoardEditor } from "./BoardEditor";
 import { MyCode, type Send } from "./Recovery";
 import s from "./app.module.css";
 
-function seatColumns(count: number) {
-  if (count <= 6) return 3;
-  if (count <= 8) return 4;
-  if (count <= 10 || (count >= 13 && count <= 15)) return 5;
-  return 6;
-}
-
 function Seats({
   room,
   me,
+  speakers,
   disabled,
   send,
 }: {
   room: Room;
   me: Member;
+  speakers: number[];
   disabled: boolean;
   send: Send;
 }) {
   return (
-    <div
-      className={s.grid}
-      data-columns={seatColumns(room.capacity)}
-      role="group"
-      aria-label="房间座位"
-    >
+    <SeatGrid count={room.capacity} label="房间座位">
       {Array.from({ length: room.capacity }, (_, i) => {
         const seat = i + 1;
         const player = room.members.find((m) => m.seat === seat);
         const host = player?.id === room.hostId;
         const mine = player?.id === me.id;
+        const talking = player?.online && speakers.includes(seat);
         const status = !player?.online
           ? "离线"
           : player.ready
             ? "已准备"
             : "未准备";
         const label = player
-          ? [player.name, mine && "我", host && "房主", status]
+          ? [
+              player.name,
+              mine && "我",
+              host && "房主",
+              status,
+              talking && "正在说话",
+            ]
               .filter(Boolean)
               .join(" · ")
           : room.allowSeats
             ? "换座"
             : "空位";
         return (
-          <button
+          <SeatTile
             key={seat}
-            data-mine={mine}
-            data-occupied={!!player}
+            seat={seat}
+            name={player?.name}
+            vacant={room.allowSeats}
+            image={player?.avatar}
+            crown={host}
+            talking={talking}
+            highlight={mine}
             disabled={disabled || !!player || !room.allowSeats}
             aria-label={seat + " 号 " + label}
             title={seat + " 号 · " + label}
             onClick={() => send({ type: "seat", seat })}
-          >
-            <span className={s.disc}>
-              {player ? (
-                <Avatar image={player.avatar} size={44} />
-              ) : room.allowSeats ? (
-                <Icon name="plus" />
-              ) : null}
-              <span className={s.number}>{seat}</span>
-              {host && (
-                <span className={s.crown} title="房主">
-                  <Icon name="crown" />
-                </span>
-              )}
-              {player && (
+            badge={
+              player && (
                 <span
                   className={s.indicator}
                   data-ready={player.online && player.ready}
@@ -89,28 +80,17 @@ function Seats({
                     <Icon name="check" />
                   ) : null}
                 </span>
-              )}
-            </span>
-            {player && (
-              <b>
-                {/^玩家\d{4}$/.test(player.name) ? (
-                  <>
-                    <span className={s.playerPrefix}>玩家</span>
-                    {player.name.slice(2)}
-                  </>
-                ) : (
-                  player.name
-                )}
-              </b>
-            )}
-          </button>
+              )
+            }
+          />
         );
       })}
-    </div>
+    </SeatGrid>
   );
 }
 
 export function RoomScreen({
+  voice,
   online,
   disabled,
   game,
@@ -121,6 +101,7 @@ export function RoomScreen({
   onBack,
   error,
 }: {
+  voice: RoomVoiceUI;
   online: boolean;
   disabled: boolean;
   game: Game;
@@ -133,8 +114,9 @@ export function RoomScreen({
 }) {
   const id = me.id,
     host = room.hostId === id;
+  const allReady = canStart(room);
   return (
-    <main className={s.page}>
+    <main className={s.page} data-large={room.capacity >= 10}>
       <header>
         <Logo />
         <small style={{ color: online ? "#afffda" : "#ffd59d" }}>
@@ -155,8 +137,6 @@ export function RoomScreen({
           )}
         </aside>
         <article>
-          <b>房间码 · 分享给好友</b>
-          <h2>{room.code}</h2>
           <RoomTools room={room} host={host} disabled={disabled} send={send}>
             {room.matchId && online && (
               <MyCode
@@ -170,6 +150,7 @@ export function RoomScreen({
               />
             )}
           </RoomTools>
+          {voice?.bar}
           {room.mode === "local" && <RoomVoice {...{ room, me }} />}
           {room.board && (
             <BoardEditor
@@ -203,27 +184,23 @@ export function RoomScreen({
           ) : (
             <>
               <p>
-                {room.allowSeats ? "点击空位换座" : "已禁止换座"}　·　已准备{" "}
-                {room.members.filter((m) => m.ready).length}/{room.capacity}
+                {allReady
+                  ? host
+                    ? "全员就绪"
+                    : "等待房主开始"
+                  : room.allowSeats
+                    ? "点击空位换座"
+                    : "已禁止换座"}
+                　·　已准备 {room.members.filter((m) => m.ready).length}/
+                {room.capacity}
               </p>
-              <Seats {...{ room, me, disabled, send }} />
-              {canStart(room) &&
-                (host ? (
-                  <button
-                    disabled={disabled}
-                    onClick={() =>
-                      send({ type: "start", version: room.configVersion })
-                    }
-                  >
-                    <Icon name="play" />
-                    开始游戏
-                  </button>
-                ) : (
-                  <p>全员就绪，等待房主开始</p>
-                ))}
+              <Seats
+                {...{ room, me, disabled, send }}
+                speakers={voice?.speakers ?? []}
+              />
             </>
           )}
-          <div className={s.controls}>
+          <div className={s.controls} data-launch={host && allReady}>
             {room.phase === "lobby" && (
               <button
                 className={s.ready}
@@ -240,6 +217,18 @@ export function RoomScreen({
                 {me.ready ? "取消准备" : "准备好了"}
               </button>
             )}
+            {host && allReady && (
+              <button
+                className={s.launch}
+                disabled={disabled}
+                onClick={() =>
+                  send({ type: "start", version: room.configVersion })
+                }
+              >
+                <Icon name="play" />
+                开始游戏
+              </button>
+            )}
             <button
               className={s.leave}
               title="退出房间"
@@ -248,7 +237,7 @@ export function RoomScreen({
               onClick={() => send({ type: "leave" })}
             >
               <Icon name="exit" />
-              退出
+              <span>退出</span>
             </button>
             <button
               className={s.back}
@@ -259,7 +248,7 @@ export function RoomScreen({
               }}
             >
               <Icon name="back" />
-              大厅
+              <span>大厅</span>
             </button>
           </div>
           {error && (

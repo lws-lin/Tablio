@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { MatchView, Member, PersonalCode, Room } from "@tablio/contracts";
-import { roleInfo, type Action } from "@tablio/contracts/werewolf";
+import { roleInfo, isWolf, type Action } from "@tablio/contracts/werewolf";
 import { MyCode, type Send } from "./Recovery";
 import { Logo, Icon } from "./Pieces";
 import { Avatar } from "./Avatar";
+import { SeatGrid, SeatTile, SpeakerBadge } from "./SeatGrid";
+import type { RoomVoiceUI } from "./OnlineVoice";
 import { BoardEditor } from "./BoardEditor";
-import { DevicePicker, TableHost } from "./Hosting";
+import { TableHost } from "./Hosting";
+import { nightInstruction } from "./narration";
+import { NightCurtain } from "./NightCurtain";
+import { RoomMenu } from "./RoomMenu";
 import { Chronicle, seats, victory } from "./Chronicle";
 import { IdentityCard, Turn, selectable } from "./Turn";
 import s from "./match.module.css";
@@ -34,6 +39,7 @@ const titles: Record<MatchView["phase"], string> = {
   result: "本局结束",
 };
 type Props = {
+  voice: RoomVoiceUI;
   view: MatchView;
   room: Room;
   me: Member;
@@ -67,7 +73,7 @@ export function MatchScreen(props: Props) {
   const { view, room, me, disabled, error, personal, send, onBack } = props;
   const { matchId, phaseId, poll, phase } = view;
   const menu = useRef<HTMLDialogElement>(null);
-  const [open, reveal] = useState(false);
+  const [revealedAt, reveal] = useState<number>();
   const [target, select] = useState<{ seat: number; phaseId: number }>();
   const [notice, setNotice] = useState("");
   const seat = target?.phaseId === phaseId ? target.seat : undefined;
@@ -87,9 +93,21 @@ export function MatchScreen(props: Props) {
   const finished = phase === "result";
   const night = phase === "night" || phase === "witch";
   const play = phase === "deal" ? null : view;
+  const step = play?.nightStep;
+  const title = step ? nightInstruction(step).title : titles[phase];
+  const role = view.self.card.role;
+  const myTurn =
+    step?.kind === "act" &&
+    play?.alive.includes(view.self.seat) &&
+    step.role === (isWolf(role) ? "wolf" : role);
+  // Keep a seer's already-open screen for their report. Hide every other
+  // private panel on the very first render of a new phase.
+  const open =
+    revealedAt === phaseId ||
+    (step?.kind === "report" && role === "seer" && revealedAt === phaseId - 1);
   const blocked = disabled || view.paused || (!finished && seconds === 0);
   function hide() {
-    reveal(false);
+    reveal(undefined);
     select(undefined);
     setNotice("");
   }
@@ -102,7 +120,8 @@ export function MatchScreen(props: Props) {
     };
   }, []);
   useEffect(() => {
-    hide();
+    if (view.paused) hide();
+    setNotice("");
   }, [phaseId, view.paused]);
   function act(action: Action, done?: (error?: string) => void) {
     send(
@@ -117,8 +136,79 @@ export function MatchScreen(props: Props) {
       },
     );
   }
+  const large = view.board.size >= 10;
+  const voice = props.voice;
+  const tiles = room.members.map(({ id, avatar, name, seat: n }) => {
+    const role = play?.revealed.find((r) => r.seat === n)?.role;
+    const dead = !!play && !play.alive.includes(n);
+    const choices = selectable(view, n, open);
+    const speaking = play?.speaker === n && !view.paused && !poll;
+    const offline = view.offline?.includes(n);
+    const talking = !offline && !!voice?.speakers.includes(n);
+    const tags = [
+      dead ? "出局" : "",
+      offline ? "离线" : "",
+      speaking ? "发言中" : "",
+      role ? roleInfo[role].name : "",
+      play?.sheriff === n ? "警长" : "",
+    ].filter(Boolean);
+    const title = [
+      n + " 号",
+      name,
+      n === me.seat && "我",
+      ...tags,
+      talking && "正在说话",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const props = {
+      "data-speaking": speaking,
+      "data-dead": dead,
+      "aria-pressed": seat === n,
+      "aria-label": title,
+      title,
+      disabled: blocked || !choices.length,
+      onClick: () => select(seat === n ? undefined : { seat: n, phaseId }),
+    };
+    if (large) {
+      return (
+        <SeatTile
+          key={id}
+          {...props}
+          seat={n}
+          name={name}
+          image={avatar}
+          highlight={n === me.seat}
+          talking={talking}
+          turn={speaking && !offline}
+          badge={
+            <>
+              {play?.sheriff === n && <span className={s.sheriff}>警</span>}
+              {((!speaking && !talking && dead) || offline) && (
+                <span className={s.state}>{offline ? "离线" : "出局"}</span>
+              )}
+            </>
+          }
+        >
+          {role && <small>{roleInfo[role].name}</small>}
+        </SeatTile>
+      );
+    }
+    return (
+      <button key={id} {...props} data-me={n === me.seat}>
+        <span>{n}</span>
+        <Avatar image={avatar} size={22} />
+        {(talking || (speaking && !offline)) && <SpeakerBadge live={talking} />}
+        <b>{name}</b>
+        <small>
+          {tags.join(" · ") ||
+            (n === me.seat ? "我" : choices.length ? "可选" : "")}
+        </small>
+      </button>
+    );
+  });
   return (
-    <main className={s.table}>
+    <main className={s.table} data-large={large}>
       <header className={s.top}>
         <Logo />
         <span>房间 {room.code}</span>
@@ -133,14 +223,32 @@ export function MatchScreen(props: Props) {
           菜单
         </button>
       </header>
-      <dialog ref={menu} className={base.panel} aria-label="对局菜单">
-        <h3>对局菜单 · {room.code}</h3>
-        {host && !finished && (
-          <DevicePicker
-            {...{ room, send, disabled }}
-            privatePhase={night || phase === "deal"}
-          />
-        )}
+      <RoomMenu
+        dialog={menu}
+        {...{ room, host, send, disabled }}
+        privatePhase={night || phase === "deal"}
+        footer={
+          <div>
+            <button onClick={onBack}>
+              <Icon name="back" />
+              返回大厅
+            </button>
+            <button
+              disabled={disabled}
+              onClick={() => {
+                if (
+                  finished ||
+                  window.confirm("游戏将继续。座位会保留，可在大厅返回本局。")
+                )
+                  send({ type: "leave" });
+              }}
+            >
+              <Icon name="exit" />
+              {finished ? "退出房间" : "暂时离席"}
+            </button>
+          </div>
+        }
+      >
         <BoardEditor
           board={view.board}
           version={0}
@@ -149,10 +257,12 @@ export function MatchScreen(props: Props) {
           host={false}
         />
         {!finished && (
-          <MyCode
-            {...{ me, personal, send, disabled, matchId }}
-            roomCode={room.code}
-          />
+          <div className={s.code}>
+            <MyCode
+              {...{ me, personal, send, disabled, matchId }}
+              roomCode={room.code}
+            />
+          </div>
         )}
         {host && !finished && (
           <>
@@ -183,23 +293,7 @@ export function MatchScreen(props: Props) {
             </button>
           </>
         )}
-        <div>
-          <button onClick={onBack}>返回大厅</button>
-          <button
-            disabled={disabled}
-            onClick={() => {
-              if (
-                finished ||
-                window.confirm("游戏将继续。座位会保留，可在大厅返回本局。")
-              )
-                send({ type: "leave" });
-            }}
-          >
-            {finished ? "退出房间" : "暂时离席"}
-          </button>
-        </div>
-        <button onClick={() => menu.current?.close()}>关闭</button>
-      </dialog>
+      </RoomMenu>
       <div className={s.banner} data-day={!night && phase !== "deal"}>
         <div>
           <small>
@@ -208,17 +302,16 @@ export function MatchScreen(props: Props) {
               ? view.board.size + " 人局"
               : "第 " + view.day + (night ? " 夜" : " 天")}
           </small>
-          <h1>
-            {poll ? "中止投票" : view.paused ? "游戏暂停" : titles[phase]}
-          </h1>
+          <h1>{poll ? "中止投票" : view.paused ? "游戏暂停" : title}</h1>
         </div>
-        {!finished && (
+        {!finished && (!step || step.kind === "act" || poll) && (
           <b className={s.clock} data-urgent={seconds <= 5 && !view.paused}>
             {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
           </b>
         )}
       </div>
-      {view.mode === "local" && <TableHost {...{ view, me }} />}
+      {voice?.bar}
+      {view.mode === "local" && <TableHost {...{ view, me, send }} />}
       {(error || notice) && (
         <p role="alert" className={s.issue}>
           {error || notice}
@@ -260,7 +353,7 @@ export function MatchScreen(props: Props) {
       ) : (
         view.paused && (
           <div className={s.poll}>
-            当前阶段 · {titles[phase]}　
+            当前阶段 · {title}　
             {host ? (
               <button
                 disabled={disabled}
@@ -276,156 +369,146 @@ export function MatchScreen(props: Props) {
           </div>
         )
       )}
-      <div className={s.columns}>
-        <section className={s.panel}>
-          {play?.result ? (
-            <div className={s.finish}>
-              <h2>{victory(play.result.outcome)}</h2>
-              {host ? (
-                <button
-                  disabled={disabled}
-                  onClick={() => send({ type: "match.rematch", matchId })}
-                >
-                  再来一局
-                </button>
-              ) : (
-                <p>等待房主开启下一局</p>
-              )}
-            </div>
-          ) : (
-            <>
-              <div className={s.mine}>
-                <b>
-                  {me.seat} 号 · {me.name}
-                </b>
-                <button
-                  onClick={() => (open ? hide() : reveal(true))}
-                  disabled={view.paused}
-                >
-                  <Icon name="book" />
-                  {open
-                    ? "收起身份"
-                    : phase === "deal"
-                      ? "查看身份"
-                      : "身份与行动"}
-                </button>
+      {step && play && !(myTurn && open) ? (
+        !view.paused &&
+        !poll && (
+          <NightCurtain
+            view={play}
+            open={open}
+            toggle={() => (open ? hide() : reveal(phaseId))}
+          />
+        )
+      ) : (
+        <div className={s.columns}>
+          <section className={s.panel}>
+            {play?.result ? (
+              <div className={s.finish}>
+                <h2>{victory(play.result.outcome)}</h2>
+                {host ? (
+                  <button
+                    disabled={disabled}
+                    onClick={() => send({ type: "match.rematch", matchId })}
+                  >
+                    再来一局
+                  </button>
+                ) : (
+                  <p>等待房主开启下一局</p>
+                )}
               </div>
-              {open && !view.paused && <IdentityCard view={view} />}
-              {phase === "deal" && !view.paused && (
-                <div className={s.deal}>
-                  {!open && !view.confirmed && (
-                    <button
-                      className={s.card}
-                      aria-label="翻开身份牌"
-                      onClick={() => reveal(true)}
-                    >
-                      <span>✦</span>
-                      <strong>?</strong>
-                      <span>点击翻牌</span>
-                    </button>
-                  )}
-                  {view.confirmed ? (
-                    <p>已确认，等待其他玩家看牌。</p>
-                  ) : open ? (
-                    <button
-                      disabled={blocked}
-                      onClick={() => act({ kind: "confirm" })}
-                    >
-                      <Icon name="check" />
-                      确认身份
-                    </button>
-                  ) : (
-                    <p>请独自查看。全员确认或倒计时结束后入夜。</p>
-                  )}
+            ) : (
+              <>
+                <div className={s.mine}>
+                  <b>
+                    {me.seat} 号 · {me.name}
+                  </b>
+                  <button
+                    onClick={() => (open ? hide() : reveal(phaseId))}
+                    disabled={view.paused}
+                  >
+                    <Icon name="book" />
+                    {open
+                      ? "收起身份"
+                      : phase === "deal"
+                        ? "查看身份"
+                        : "身份与行动"}
+                  </button>
                 </div>
-              )}
-            </>
-          )}
-          <div className={s.row}>
-            <strong>座位</strong>
-            {play && (
-              <span>
-                存活 {play.alive.length} / {view.board.size}
-              </span>
+                {open && !view.paused && <IdentityCard view={view} />}
+                {phase === "deal" && !view.paused && (
+                  <div className={s.deal}>
+                    {!open && !view.confirmed && (
+                      <button
+                        className={s.card}
+                        aria-label="翻开身份牌"
+                        onClick={() => reveal(phaseId)}
+                      >
+                        <span>✦</span>
+                        <strong>?</strong>
+                        <span>点击翻牌</span>
+                      </button>
+                    )}
+                    {view.confirmed ? (
+                      <p>已确认，等待其他玩家看牌。</p>
+                    ) : open ? (
+                      <button
+                        disabled={blocked}
+                        onClick={() => act({ kind: "confirm" })}
+                      >
+                        <Icon name="check" />
+                        确认身份
+                      </button>
+                    ) : (
+                      <p>请独自查看。全员确认或倒计时结束后入夜。</p>
+                    )}
+                  </div>
+                )}
+              </>
             )}
-            {play?.sheriff && <b>警长 · {play.sheriff} 号</b>}
-          </div>
-          {play?.election && (
-            <p>
-              候选人 ·{" "}
-              {seats(
-                play.election.nominees.filter(
-                  (n) => !play.election!.withdrawn.includes(n),
-                ),
+            <div className={s.row}>
+              <strong>座位</strong>
+              {play && (
+                <span>
+                  存活 {play.alive.length} / {view.board.size}
+                </span>
               )}
-            </p>
-          )}
-          {play?.choices?.length && play.phase.toLowerCase().includes("pk") ? (
-            <p>PK · {seats(play.choices)}</p>
-          ) : null}
-          <div className={s.seats} data-large={view.board.size > 9}>
-            {room.members.map(({ id, avatar, name, seat: n }) => {
-              const role = play?.revealed.find((r) => r.seat === n)?.role;
-              const dead = !!play && !play.alive.includes(n);
-              const choices = selectable(view, n, open);
-              const tags = [
-                dead ? "出局" : "",
-                view.offline?.includes(n) ? "离线" : "",
-                play?.speaker === n ? "发言中" : "",
-                role ? roleInfo[role].name : "",
-                play?.sheriff === n ? "警长" : "",
-              ].filter(Boolean);
-              return (
-                <button
-                  key={id}
-                  data-me={n === me.seat}
-                  data-speaking={play?.speaker === n}
-                  data-dead={dead}
-                  aria-pressed={seat === n}
-                  disabled={blocked || !choices.length}
-                  onClick={() =>
-                    select(seat === n ? undefined : { seat: n, phaseId })
-                  }
-                >
-                  <span>{n}</span>
-                  <Avatar image={avatar} size={22} />
-                  <b>{name}</b>
-                  <small>
-                    {tags.join(" · ") ||
-                      (n === me.seat ? "我" : choices.length ? "可选" : "")}
-                  </small>
-                </button>
-              );
-            })}
-          </div>
-          <Turn
-            key={phaseId}
-            view={view}
-            seat={seat}
-            act={act}
-            privateOpen={open}
-            disabled={blocked}
-          />
-        </section>
-        <aside className={s.panel}>
-          {play ? (
-            <Chronicle events={play.history} nights={play.result?.nights} />
-          ) : (
-            <>
-              <h3>本局提示</h3>
-              <p>发牌后仅本人可以查看身份。离开页面会自动收起身份牌。</p>
-              <p>换设备前，请在对局菜单里保存个人恢复码。</p>
-            </>
-          )}
-          <BoardEditor
-            board={view.board}
-            version={0}
-            disabled={disabled}
-            send={send}
-            host={false}
-          />
-        </aside>
-      </div>
+              {play?.sheriff && <b>警长 · {play.sheriff} 号</b>}
+            </div>
+            {play?.election && (
+              <p>
+                候选人 ·{" "}
+                {seats(
+                  play.election.nominees.filter(
+                    (n) => !play.election!.withdrawn.includes(n),
+                  ),
+                )}
+              </p>
+            )}
+            {play?.choices?.length &&
+            play.phase.toLowerCase().includes("pk") ? (
+              <p>PK · {seats(play.choices)}</p>
+            ) : null}
+            {large ? (
+              <SeatGrid
+                label="对局座位"
+                count={view.board.size}
+                className={s.crowd}
+              >
+                {tiles}
+              </SeatGrid>
+            ) : (
+              <div className={s.seats} role="group" aria-label="对局座位">
+                {tiles}
+              </div>
+            )}
+            <Turn
+              key={phaseId}
+              view={view}
+              seat={seat}
+              act={act}
+              privateOpen={open}
+              disabled={blocked}
+            />
+          </section>
+          <aside className={s.panel}>
+            {play ? (
+              <Chronicle events={play.history} nights={play.result?.nights} />
+            ) : (
+              <>
+                <h3>本局提示</h3>
+                <p>发牌后仅本人可以查看身份。离开页面会自动收起身份牌。</p>
+                <p>换设备前，请在对局菜单里保存个人恢复码。</p>
+              </>
+            )}
+            <BoardEditor
+              board={view.board}
+              version={0}
+              disabled={disabled}
+              send={send}
+              host={false}
+            />
+          </aside>
+        </div>
+      )}
     </main>
   );
 }

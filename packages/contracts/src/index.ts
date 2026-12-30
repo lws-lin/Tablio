@@ -86,6 +86,11 @@ export const command = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("configure"), version, board: boardSchema }),
   actionEnvelope,
   z.strictObject({
+    type: z.literal("match.narrated"),
+    matchId,
+    phaseId: version,
+  }),
+  z.strictObject({
     type: z.literal("match.pause"),
     matchId,
     paused: z.boolean(),
@@ -137,7 +142,20 @@ export type Game = {
   capacity: number;
   rules: string[];
 };
+// One 40 ms packet of mono PCM16. Voice grants are connection-local and
+// never enter the game snapshot or the replay.
+export const voiceRate = 16000;
+export const voiceSamples = 640;
+export const maxOpenMics = 3;
+// A grant permits applying. Only position zero actually opens the mic.
+export type MicSlot = { id: string; request: number; position: number };
+export type VoiceGrant = {
+  id: string;
+  channel: "table" | "wolves";
+  talk: boolean;
+};
 export type Room = {
+  voice?: VoiceGrant;
   mode?: PlayMode;
   narratorId?: string;
   gameId: string;
@@ -154,6 +172,7 @@ export type Room = {
   members: Member[];
 };
 export type MatchView = PlayerView & {
+  voice?: VoiceGrant;
   mode?: PlayMode;
   narratorId?: string;
   serverNow: number;
@@ -193,6 +212,8 @@ export type Reply =
       };
     };
 export interface Requests {
+  "voice.listen": (id: string, enabled: boolean, request?: number) => void;
+  "voice.up": (id: string, pcm: ArrayBuffer) => void;
   command: (data: Command, reply: (result: Reply) => void) => void;
 }
 export function canStart(room: Room) {
@@ -203,6 +224,12 @@ export function canStart(room: Room) {
   );
 }
 export interface Events {
+  "voice.slot": (slot: MicSlot) => void;
+  "voice.down": (
+    id: string,
+    seat: number,
+    pcm: ArrayBuffer | Uint8Array,
+  ) => void;
   avatars: (images: Record<string, string>) => void;
   "match.view": (packet: MatchPacket) => void;
   "match.deal": (value: {

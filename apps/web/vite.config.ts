@@ -1,6 +1,14 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { networkInterfaces } from "node:os";
+import { readFileSync } from "node:fs";
+const { TABLIO_HTTPS_KEY: key, TABLIO_HTTPS_CERT: cert } = process.env;
+if (!!key !== !!cert)
+  throw new Error("请同时指定 TABLIO_HTTPS_KEY 和 TABLIO_HTTPS_CERT");
+const https =
+  key && cert
+    ? { key: readFileSync(key), cert: readFileSync(cert) }
+    : undefined;
 const target = "http://127.0.0.1:" + (process.env.TABLIO_API_PORT || "3001");
 const proxy = { "/api": target, "/socket.io": { target, ws: true } };
 const lan = process.env.TABLIO_LAN === "1";
@@ -20,6 +28,6 @@ export default defineConfig({
       lan && addresses.length === 1 ? addresses[0]?.address : "",
     ),
   },
-  server: { proxy },
-  preview: { proxy },
+  server: { proxy, https },
+  preview: { proxy, https },
 });

@@ -12,7 +12,9 @@ test("邀请直达、刷新、满员开始、房间管理和邀请失效", async
   await page.getByRole("button", { name: "邀请好友" }).click();
   if (process.env.TABLIO_TEST_ORIGIN) {
     await expect(page.getByLabel("邀请链接")).toHaveValue(url);
-    await expect(page.locator("dialog svg")).toBeVisible();
+    await expect(
+      page.getByRole("dialog", { name: "邀请好友" }).locator("svg"),
+    ).toBeVisible();
     await page.screenshot({ path: "test-results/invite.png" });
   }
   await page.getByText("关闭", { exact: true }).click();
@@ -51,11 +53,16 @@ test("邀请直达、刷新、满员开始、房间管理和邀请失效", async
       await expect(p.getByText("等待游戏接入")).toBeVisible();
     await page.getByText("返回准备房").click();
     await page.getByRole("button", { name: "房间设置" }).click();
-    await page.getByText("转让", { exact: true }).first().click();
+    await page.getByRole("button", { name: /成员管理/ }).click();
+    await page.getByRole("button", { name: /^2 号 ·/ }).click();
+    await page.getByText("转让", { exact: true }).click();
     await page.getByText("确认", { exact: true }).click();
     await friend.getByRole("button", { name: "房间设置" }).click();
-    await friend.getByText("移除", { exact: true }).first().click();
+    await friend.getByRole("button", { name: /成员管理/ }).click();
+    await friend.getByRole("button", { name: /^1 号 ·/ }).click();
+    await friend.getByText("移除", { exact: true }).click();
     await friend.getByText("确认", { exact: true }).click();
+    await expect(friend.getByRole("dialog", { name: "房间设置" })).toBeHidden();
     await expect(page.getByRole("alert")).toHaveText("房主已将你移出房间");
     await friend.getByRole("button", { name: "房间设置" }).click();
     await friend.getByText("解散房间", { exact: true }).click();

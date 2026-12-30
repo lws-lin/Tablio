@@ -25,6 +25,11 @@
   font-size: 12px;
   color: #594b82;
 }
+@media (max-height: 630px) and (max-width: 680px) {
+  main[data-large="true"] article > .summary > span {
+    display: none;
+  }
+}
 .sheet,
 .confirm {
   box-sizing: border-box;
@@ -379,6 +384,12 @@
 .sheet .subtitle {
   border-top: 2px dashed #ded5e5;
   padding: 15px 0 6px;
+}
+.timing {
+  font-size: 12px;
+  color: #675981;
+  line-height: 1.5;
+  margin: 0 0 6px;
 }
 .option {
   font-size: 14px;

@@ -97,6 +97,21 @@ function describe(e: PublicEvent) {
       return victory(e.outcome);
   }
 }
+function Ballots({ rows }: { rows: Ballot[] }) {
+  if (rows.length <= 6) return <div>{votes(rows)}</div>;
+  return (
+    <details>
+      <summary>查看票型 · {rows.length} 人</summary>
+      <div className={s.ballots}>
+        {rows.map((row) => (
+          <span key={row.seat}>
+            {row.seat} → {row.targetSeat ?? "弃票"}
+          </span>
+        ))}
+      </div>
+    </details>
+  );
+}
 function Night({ night: n }: { night: NightReport }) {
   return (
     <li>
@@ -123,11 +138,16 @@ function Night({ night: n }: { night: NightReport }) {
           {d.causes.map((c) => (c === "attack" ? "遇袭" : "中毒")).join("、")}
         </div>
       ))}
-      {n.chat?.map((m, i) => (
-        <div key={i}>
-          狼聊 · {m.seat} 号　{m.text}
-        </div>
-      ))}
+      {!!n.chat?.length && (
+        <details>
+          <summary>狼队聊天 · {n.chat.length} 条</summary>
+          {n.chat.map((m, i) => (
+            <div key={i}>
+              {m.seat} 号　{m.text}
+            </div>
+          ))}
+        </details>
+      )}
     </li>
   );
 }
@@ -157,9 +177,9 @@ export function Chronicle({
       ) : (
         <ol>
           {(nights ? events : [...events].reverse()).map((e, i) => (
-            <li key={i}>
+            <li key={nights ? i : events.length - 1 - i}>
               <b>第 {e.day} 天</b>　{describe(e)}
-              {"votes" in e && <div>{votes(e.votes)}</div>}
+              {"votes" in e && <Ballots rows={e.votes} />}
             </li>
           ))}
         </ol>

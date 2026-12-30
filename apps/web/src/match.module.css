@@ -25,6 +25,16 @@
 .top button {
   background: #e7e0ff;
 }
+.code,
+.code > button {
+  width: 100%;
+}
+.code > button {
+  box-shadow: none;
+  border: 1px solid #cec2e4;
+  background: #ede8ff;
+  border-radius: 14px;
+}
 .banner,
 .panel,
 .poll {
@@ -76,6 +86,30 @@
 }
 .clock[data-urgent="true"] {
   background: #ff9469;
+}
+.curtain {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  padding: 24px 12px 30px;
+  min-height: clamp(200px, 38dvh, 340px);
+  background:
+    radial-gradient(#ada1ff20 1px, transparent 1.5px) 0 0/20px 20px,
+    linear-gradient(155deg, #332963, #191b46);
+  border: 3px solid var(--ink);
+  border-radius: 23px;
+  box-shadow: 0 6px var(--ink);
+  font-size: 15px;
+  text-align: center;
+  color: #e4dbff;
+}
+.curtain strong {
+  color: #ffdd87;
+  font-size: 24px;
+}
+.curtain button {
+  margin-top: 4px;
 }
 .columns {
   display: grid;
@@ -192,6 +226,10 @@
 .identity > div:last-child {
   font-size: 13px;
   line-height: 1.5;
+  max-height: 8em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
 }
 .identity b {
   display: block;
@@ -201,8 +239,59 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px 9px;
 }
-.seats[data-large="true"] {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.columns .panel {
+  container-type: inline-size;
+}
+.panel .crowd {
+  margin: 14px auto 0;
+}
+.crowd button[data-dead="true"] img {
+  filter: grayscale(1);
+  opacity: 0.65;
+}
+.crowd button:enabled > span {
+  outline: 2px solid #bbacf8;
+}
+.crowd button[data-speaking="true"] > span {
+  background: #92f7cb;
+  box-shadow: 0 0 0 3px #62d39d;
+}
+.crowd button[aria-pressed="true"] > span {
+  outline: none;
+  background: #6949cb;
+  box-shadow: 0 0 0 3px #6949cb;
+}
+.crowd button[aria-pressed="true"] b {
+  background: #5437b0;
+  color: white;
+}
+.crowd small {
+  margin-top: -6px;
+  font-size: 11px;
+  color: #594790;
+  font-weight: 750;
+}
+.sheriff,
+.state {
+  position: absolute;
+  background: var(--ink);
+  font-size: 10px;
+  line-height: 15px;
+  border-radius: 9px;
+  padding: 0 4px;
+  color: white;
+  right: -3px;
+  bottom: -3px;
+}
+.sheriff {
+  bottom: auto;
+  top: -4px;
+  background: var(--gold);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+}
+.crowd button:enabled:hover b {
+  text-decoration: underline;
 }
 .seats button {
   position: relative;
@@ -247,7 +336,7 @@
   right: 5px;
   box-shadow: 0 0 0 1.5px var(--ink);
 }
-.seats span {
+.seats button > span:first-child {
   position: absolute;
   top: -8px;
   left: 5px;
@@ -257,6 +346,11 @@
   background: var(--ink);
   width: 20px;
   font-size: 12px;
+}
+.seats button > span[role="img"] {
+  top: -7px;
+  left: auto;
+  right: 30px;
 }
 .seats small {
   white-space: normal;
@@ -271,6 +365,7 @@
 .turn > strong {
   font-size: 15px;
   display: block;
+  overflow-wrap: anywhere;
 }
 .actions {
   display: flex;
@@ -345,6 +440,28 @@
 .history h4 {
   color: #6453b1;
 }
+.history summary {
+  color: #564591;
+  cursor: pointer;
+  padding: 7px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  margin: 6px 0 2px;
+  border-radius: 10px;
+  background: #eee8ff;
+}
+.history .ballots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
+  gap: 3px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ballots span {
+  background: #f3efff;
+  border-radius: 6px;
+  padding: 2px;
+}
 @media (max-width: 760px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
@@ -378,9 +495,6 @@
   .panel {
     padding: 14px 12px;
   }
-  .seats[data-large="true"] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
   .identity {
     align-items: flex-start;
   }
@@ -398,5 +512,41 @@
   }
   .banner h1 {
     font-size: 21px;
+  }
+}
+@media (max-height: 735px) {
+  .table[data-large="true"] .top {
+    min-height: 50px;
+  }
+  .table[data-large="true"] .banner {
+    min-height: 66px;
+    padding: 5px 12px;
+    margin-bottom: 15px;
+  }
+  .table[data-large="true"] .banner small {
+    font-size: 12px;
+  }
+  .table[data-large="true"] .banner h1 {
+    font-size: 20px;
+    margin: 0;
+  }
+  .table[data-large="true"] .mine {
+    padding-bottom: 7px;
+  }
+  .table[data-large="true"] .panel {
+    padding: 9px 10px 12px;
+  }
+  .table[data-large="true"] .row {
+    margin: 7px 0;
+  }
+  .table[data-large="true"] .crowd {
+    margin-top: 11px;
+    row-gap: 7px;
+  }
+  .table[data-large="true"] .turn {
+    padding-top: 8px;
+  }
+  .table[data-large="true"] .actions {
+    margin-top: 6px;
   }
 }

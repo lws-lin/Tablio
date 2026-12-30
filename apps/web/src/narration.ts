@@ -1,5 +1,37 @@
 import type { MatchView } from "@tablio/contracts";
-import type { PublicEvent } from "@tablio/contracts/werewolf";
+import type {
+  NightRole,
+  NightStep,
+  PublicEvent,
+} from "@tablio/contracts/werewolf";
+
+const roles: Record<NightRole, [string, string]> = {
+  guard: ["守卫", "请选择今晚要守护的玩家"],
+  wolf: ["狼人", "请确认同伴，选择今晚的袭击目标"],
+  seer: ["预言家", "请选择要查验的玩家"],
+  witch: ["女巫", "请查看手机，决定是否用药"],
+};
+
+// Only the public schedule, never a player's role, target or result.
+export function nightInstruction(step: NightStep, resuming = false) {
+  if (step.kind === "sleep")
+    return { title: "天黑请闭眼", prompt: "天黑了，所有玩家请闭眼。" };
+  if (step.kind === "wake")
+    return { title: "天亮请睁眼", prompt: "天亮了，所有玩家请睁眼。" };
+  if (step.kind === "report")
+    return { title: "确认查验结果", prompt: "预言家请确认查验结果。" };
+  const [role, task] = roles[step.role];
+  if (step.kind === "close")
+    return { title: role + "请闭眼", prompt: role + "请闭眼。" };
+  if (step.kind === "open")
+    return { title: role + "请睁眼", prompt: role + "请睁眼，" + task + "。" };
+  return {
+    title: role + "行动",
+    prompt: resuming
+      ? "游戏继续，请大家闭眼。" + role + "请睁眼，继续行动。"
+      : role + "请行动，其他玩家请保持闭眼。",
+  };
+}
 
 // A device may also be a wolf, seer, witch or eliminated player. Accept only
 // public fields here, never their action list, private reports or chat.
@@ -8,11 +40,11 @@ export function phasePrompt(phase: MatchView["phase"], speaker?: number) {
     case "deal":
       return "请各自查看身份，看完后确认。";
     case "night":
-      return "天黑了，请低头看自己的手机，按提示行动。";
+      return "请按手机提示完成本轮夜间行动。";
     case "witch":
       return "女巫请行动，其他玩家请保持安静。";
     case "nomination":
-      return "天亮了，请选择是否上警。";
+      return "请选择是否上警。";
     case "campaign":
       return "请 " + speaker + " 号发表竞选宣言。";
     case "withdrawal":
@@ -51,8 +83,8 @@ export function publicAnnouncement(event: PublicEvent) {
   switch (event.type) {
     case "dawn":
       return event.deaths.length
-        ? "天亮了，昨晚 " + event.deaths.join(" 号、") + " 号出局。"
-        : "天亮了，昨晚是平安夜。";
+        ? "昨晚 " + event.deaths.join(" 号、") + " 号出局。"
+        : "昨晚是平安夜。";
     case "ballot":
       return event.exiled
         ? event.exiled + " 号被放逐。"

@@ -11,8 +11,8 @@ const speeches = (t: Table, ...seats: number[]) => {
   }
 };
 
-test("9 人局 · 首夜遇袭的猎人当选，开枪后传徽，警长票放逐一狼，次夜好人胜", () => {
-  const t = new Table({ size: 9 });
+test("9 人局 · 手动开启警选，首夜遇袭的猎人当选，开枪后传徽，警长票放逐一狼，次夜好人胜", () => {
+  const t = new Table({ size: 9, sheriff: true });
   t.expire("night");
   t.act(1, { kind: "attack", targetSeat: 6 });
   t.expire("witch");

@@ -318,6 +318,9 @@ function TimePanel({
         <h4>阶段时长</h4>
         {host && <small>轻点数字可直接输入</small>}
       </div>
+      <p className={s.timing}>
+        线下每组角色各有一段「夜间行动」时间，线上共用一段。女巫单独计时。
+      </p>
       {keys(clocks).map((k) => {
         const unit = k === "drawAfterCycles" ? "轮" : "秒";
         return (
