@@ -31,6 +31,13 @@ export function ballots(choices: Record<number, number | null>): Ballot[] {
   }));
 }
 
+export function inspectionResult(s: MatchState, seat: number) {
+  return {
+    seat,
+    camp: isWolf(playerAt(s, seat).card.role) ? "wolf" : "good",
+  } as const;
+}
+
 export function lockNight(s: MatchState, ctx: TurnContext) {
   const counts = new Map<number | null, number>();
   for (const target of Object.values(s.night.attacks))
@@ -47,14 +54,12 @@ export function lockNight(s: MatchState, ctx: TurnContext) {
       p.card.lastProtectedSeat = s.night.protections[p.seat] ?? null;
   }
 
-  // Inspection results only appear after the common deadline, never during editing.
+  // The private view already shows the result. Commit it to history only here.
   for (const [seat, target] of Object.entries(s.night.inspections)) {
+    if (target === null) continue;
     const card = playerAt(s, Number(seat)).card;
     if (card.role === "seer")
-      card.inspections.push({
-        seat: target,
-        camp: isWolf(playerAt(s, target).card.role) ? "wolf" : "good",
-      });
+      card.inspections.push(inspectionResult(s, target));
   }
 }
 
@@ -82,11 +87,11 @@ export function resolveNight(s: MatchState): NightReport {
     const choice = n.potions[seat];
     if (card.role !== "witch" || !choice) continue;
     report.potions.push({ seat, choice });
-    if (choice.kind === "save") {
+    if (choice.kind === "save" || choice.kind === "saveAndPoison") {
       card.antidote = false;
       saved = true;
     }
-    if (choice.kind === "poison") {
+    if (choice.kind === "poison" || choice.kind === "saveAndPoison") {
       card.poison = false;
       poisoned.add(choice.targetSeat);
     }

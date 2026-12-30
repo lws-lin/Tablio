@@ -2,8 +2,8 @@ import type { Board, NightRole, NightStep } from "@tablio/contracts/werewolf";
 import { enter, type MatchState, type TurnContext } from "./state";
 import { lockNight } from "./night";
 
-// Schedule by the public board alone. Never shorten a turn based on a death,
-// remaining potions, connections, or how many players submitted an action.
+// Keep the public cues even when nobody can act. Only an actual final
+// decision may end the action timer early, never a cue or its buffer.
 function order({ counts }: Board): NightRole[] {
   const roles: NightRole[] = [];
   if (counts.guard) roles.push("guard");

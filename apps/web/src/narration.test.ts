@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { nightInstruction, phasePrompt, publicAnnouncement } from "./narration";
+import {
+  nightInstruction,
+  phasePrompt,
+  publicAnnouncement,
+  resultAnnouncement,
+  victory,
+} from "./narration";
 
 test("线下开眼与闭眼口令只包含公开角色和操作说明", () => {
   for (const [role, name] of [
@@ -47,4 +53,20 @@ test("警选不提前宣布死讯，按实际天亮事件播报，平票进入�
     }),
   ).toBe("");
   expect(phasePrompt("pkSpeech", 3)).toContain("3 号发言");
+});
+
+test("六种结束原因与复盘一致，最后一条公共事件不重复播报胜负", () => {
+  for (const outcome of [
+    { winner: "good", reason: "wolvesEliminated" },
+    { winner: "wolves", reason: "parity" },
+    { winner: "wolves", reason: "eliminateGroup" },
+    { winner: "wolves", reason: "eliminateAll" },
+    { winner: "draw", reason: "simultaneous" },
+    { winner: "draw", reason: "peacefulCycles" },
+  ] as const) {
+    expect(publicAnnouncement({ type: "finished", day: 2, outcome })).toBe("");
+    expect(resultAnnouncement(outcome)).toBe(
+      "本局结束。" + victory(outcome).replace(" · ", "。") + "。",
+    );
+  }
 });

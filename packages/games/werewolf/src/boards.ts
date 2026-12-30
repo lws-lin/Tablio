@@ -49,7 +49,7 @@ export function defaultBoard(
   return boardSchema.parse({
     size,
     counts,
-    victory: size < 9 ? "parity" : "eliminateGroup",
+    victory: "eliminateGroup",
     sheriff: size >= 10,
   });
 }
@@ -91,4 +91,11 @@ export function deckFor(board: Board): RoleId[] {
   return roleId.options.flatMap((role) =>
     Array<RoleId>(board.counts[role] ?? 0).fill(role),
   );
+}
+
+// Existing games keep their original single-potion rule, even if presets change.
+export function boardFromSnapshot(board: Board): Board {
+  return board.witchDoublePotion === undefined
+    ? { ...board, witchDoublePotion: false }
+    : board;
 }

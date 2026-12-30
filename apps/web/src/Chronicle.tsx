@@ -3,10 +3,12 @@ import {
   type Ballot,
   type PublicEvent,
   type NightReport,
+  type PlayView,
   type Potion,
-  type Outcome,
 } from "@tablio/contracts/werewolf";
 import s from "./match.module.css";
+import { Icon, SleepingMoon } from "./Pieces";
+import { victory } from "./narration";
 
 export const seats = (list: number[]) =>
   list.length ? list.join("、") + " 号" : "无人";
@@ -15,28 +17,14 @@ export const target = (n: number | null, blank = "弃票") =>
 export const votes = (rows: Ballot[], blank?: string) =>
   rows.map((b) => b.seat + " → " + target(b.targetSeat, blank)).join("　") ||
   "无人提交";
-export function potion(p: Potion) {
-  return p.kind === "save"
-    ? "使用解药"
-    : p.kind === "poison"
-      ? "毒 " + p.targetSeat + " 号"
-      : "不用药";
-}
-const reasons: Record<Outcome["reason"], string> = {
-  wolvesEliminated: "所有狼人已出局",
-  parity: "狼人数量已达到或超过其他存活玩家",
-  eliminateGroup: "神职或平民已全部出局",
-  eliminateAll: "所有好人已出局",
-  simultaneous: "双方同时达成胜利条件",
-  peacefulCycles: "无人出局轮数达到上限",
-};
-export function victory(outcome: Outcome) {
+export function potion(p: Potion, attacked?: number | null) {
+  const save = attacked ? "救 " + target(attacked) : "使用解药";
+  if (p.kind === "skipPotion") return "不用药";
+  if (p.kind === "save") return save;
   return (
-    { good: "好人阵营获胜", wolves: "狼人阵营获胜", draw: "本局平局" }[
-      outcome.winner
-    ] +
-    " · " +
-    reasons[outcome.reason]
+    (p.kind === "saveAndPoison" ? save + " · " : "") +
+    "毒 " +
+    target(p.targetSeat)
   );
 }
 function describe(e: PublicEvent) {
@@ -98,21 +86,47 @@ function describe(e: PublicEvent) {
   }
 }
 function Ballots({ rows }: { rows: Ballot[] }) {
-  if (rows.length <= 6) return <div>{votes(rows)}</div>;
+  if (!rows.length) return <div>无人提交</div>;
+  const groups = new Map<number | null, number[]>();
+  for (const { seat, targetSeat } of rows) {
+    const voters = groups.get(targetSeat);
+    if (voters) voters.push(seat);
+    else groups.set(targetSeat, [seat]);
+  }
+  // Count voters, not weighted votes. The sheriff's extra half vote is
+  // applied by the engine, not reflected in the number of people here.
+  const breakdown = (
+    <dl className={s.ballots} aria-label="投票分组">
+      {[...groups]
+        .sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))
+        .map(([seat, voters]) => (
+          <div key={seat ?? "abstain"}>
+            <dt>{seat === null ? "弃票" : "投给 " + seat + " 号"}</dt>
+            <dd className={s.voters} aria-label={"投票人 " + seats(voters)}>
+              {voters.map((voter) => (
+                <span key={voter}>{voter}</span>
+              ))}
+            </dd>
+            <dd>{voters.length} 人</dd>
+          </div>
+        ))}
+    </dl>
+  );
+  if (rows.length <= 6) return breakdown;
   return (
     <details>
       <summary>查看票型 · {rows.length} 人</summary>
-      <div className={s.ballots}>
-        {rows.map((row) => (
-          <span key={row.seat}>
-            {row.seat} → {row.targetSeat ?? "弃票"}
-          </span>
-        ))}
-      </div>
+      {breakdown}
     </details>
   );
 }
-function Night({ night: n }: { night: NightReport }) {
+function Night({
+  night: n,
+  children,
+}: {
+  night: NightReport;
+  children?: React.ReactNode;
+}) {
   return (
     <li>
       <b>
@@ -127,9 +141,10 @@ function Night({ night: n }: { night: NightReport }) {
           {i.camp === "wolf" ? "狼人" : "好人"}
         </div>
       ))}
+      {children}
       {n.potions.map((i) => (
         <div key={i.seat}>
-          {i.seat} 号女巫 · {potion(i.choice)}
+          {i.seat} 号女巫 · {potion(i.choice, n.targetSeat)}
         </div>
       ))}
       {n.deaths.map((d) => (
@@ -151,38 +166,94 @@ function Night({ night: n }: { night: NightReport }) {
     </li>
   );
 }
+function groupDays(events: PublicEvent[], replay: boolean) {
+  // Public events are appended in order. Keep the original index as a stable
+  // key so a new event above an expanded vote never moves its open state.
+  const days = new Map<number, { event: PublicEvent; index: number }[]>();
+  for (let i = 0; i < events.length; i++) {
+    const index = replay ? i : events.length - 1 - i;
+    const event = events[index];
+    const group = days.get(event.day);
+    if (group) group.push({ event, index });
+    else days.set(event.day, [{ event, index }]);
+  }
+  return Array.from(days);
+}
+
 export function Chronicle({
-  events,
-  nights,
+  view,
+  nightNote,
+  openDays,
+  onDayToggle,
 }: {
-  events: PublicEvent[];
-  nights?: NightReport[];
+  view: Pick<PlayView, "history" | "result" | "players" | "revealed">;
+  nightNote?: (day: number) => React.ReactNode;
+  openDays: Record<string, boolean>;
+  onDayToggle: (id: string, open: boolean) => void;
 }) {
+  const { history: events, result } = view;
+  const nights = result?.nights;
   return (
     <div className={s.history}>
       <h3>{nights ? "全局复盘" : "对局记录"}</h3>
       {nights && (
         <>
+          <details>
+            <summary>座位与身份 · {view.players.length} 人</summary>
+            {view.revealed.map(({ seat, role }) => (
+              <div className={s.person} key={seat}>
+                <span>
+                  {seat} 号 · {view.players.find((p) => p.seat === seat)?.name}
+                </span>
+                <b>{roleInfo[role].name}</b>
+              </div>
+            ))}
+          </details>
           <h4>夜间行动</h4>
           <ol>
             {nights.map((n) => (
-              <Night key={n.day} night={n} />
+              <Night key={n.day} night={n}>
+                {nightNote?.(n.day)}
+              </Night>
             ))}
           </ol>
           <h4>公开事件</h4>
         </>
       )}
       {!events.length ? (
-        <p>天亮后，死讯和票型会出现在这里。</p>
+        <div className={s.empty}>
+          <SleepingMoon />
+          <p>天亮后，这里会显示死讯和票型。</p>
+        </div>
       ) : (
-        <ol>
-          {(nights ? events : [...events].reverse()).map((e, i) => (
-            <li key={nights ? i : events.length - 1 - i}>
-              <b>第 {e.day} 天</b>　{describe(e)}
-              {"votes" in e && <Ballots rows={e.votes} />}
-            </li>
-          ))}
-        </ol>
+        groupDays(events, !!nights).map(([day, rows], i) => {
+          const id = (nights ? "replay-" : "live-") + day;
+          const open = openDays[id] ?? (!!nights || i === 0);
+          return (
+            <details
+              key={id}
+              className={s.day}
+              open={open}
+              onToggle={({ target, currentTarget }) => {
+                if (target === currentTarget && currentTarget.open !== open)
+                  onDayToggle(id, currentTarget.open);
+              }}
+            >
+              <summary>
+                第 {day} 天
+                <Icon name="next" />
+              </summary>
+              <ol>
+                {rows.map(({ event, index }) => (
+                  <li key={index}>
+                    {describe(event)}
+                    {"votes" in event && <Ballots rows={event.votes} />}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          );
+        })
       )}
     </div>
   );

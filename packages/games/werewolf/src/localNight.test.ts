@@ -23,12 +23,11 @@ test("同桌分组开眼操作，闭眼立即收起，预言家私看结果，�
   expect(step(t)).toBe("wolf.act");
   expect(t.state.deadlineAt).toBe(t.clock.now + 17000);
   t.act(1, attack);
-  t.act(2, attack);
   t.act(1, { kind: "wolfChat", text: "跟我投" });
   expect(t.view(2).wolfTeam?.chat).toHaveLength(1);
   expect(t.view(4).attackTarget).toBeUndefined();
   t.reject(3, inspect);
-  t.expire();
+  t.act(2, attack);
   expect(step(t)).toBe("wolf.close");
   expect(t.view(1).wolfTeam).toBeUndefined();
   t.reject(1, attack);
@@ -38,18 +37,17 @@ test("同桌分组开眼操作，闭眼立即收起，预言家私看结果，�
   t.expire();
   expect(step(t)).toBe("seer.act");
   expect(t.state.deadlineAt).toBe(t.clock.now + 17000);
-  t.act(3, { kind: "inspect", targetSeat: 5 });
   t.act(3, inspect);
-  t.reject(1, attack);
-  expect(t.view(3).self.card).toMatchObject({ inspections: [] });
-  t.expire();
   expect(step(t)).toBe("seer.report");
-  t.reject(3, inspect);
-  expect(t.view(3).self.card).toMatchObject({
-    inspections: [{ seat: 1, camp: "wolf" }],
+  t.reject(3, { kind: "inspect", targetSeat: 5 });
+  t.reject(1, attack);
+  expect(t.view(3)).toMatchObject({
+    actions: [],
+    inspection: 1,
+    self: { card: { inspections: [{ seat: 1, camp: "wolf" }] } },
   });
-  expect(t.view(3).inspection).toBe(1);
   expect(t.view(4).inspection).toBeUndefined();
+  t.reject(3, inspect);
   expect(t.view(4).attackTarget).toBeUndefined();
   t.expire();
   expect(step(t)).toBe("seer.close");
@@ -113,19 +111,19 @@ test("自定义板子先守卫再狼队，没有预言家、女巫也会锁刀�
   t.expire();
   t.act(3, { kind: "protect", targetSeat: 6 });
   t.reject(1, { kind: "attack", targetSeat: 6 });
-  t.expire();
   expect(step(t)).toBe("guard.close");
   expect(t.view(3).protection).toBeUndefined();
   t.expire();
   t.expire();
   expect(step(t)).toBe("wolf.act");
   for (const seat of [1, 2]) t.act(seat, { kind: "attack", targetSeat: 6 });
-  t.expire();
+  expect(step(t)).toBe("wolf.close");
   t.expire();
   expect(step(t)).toBe("wake");
   t.expire("discussion");
   expect(t.state.nights[0]).toMatchObject({ targetSeat: 6, deaths: [] });
   t.expire("vote");
+  t.expire("dusk");
   t.expire("night");
   expect(step(t)).toBe("sleep");
   t.expire();
@@ -162,15 +160,17 @@ test("静音时照常推进，神职出局或药品用尽不会改变公开顺�
   expect(schedule(false, true)).toEqual(full);
 });
 
-test("五人默认局无女巫，查验取消后不显示旧结果，天亮照常结算", () => {
+test("五人默认局无女巫，查验超时不代选，保留结果口令，天亮照常结算", () => {
   const t = new Table({ size: 5 }, "local");
   t.expire();
   for (let i = 0; i < 5; i++) t.expire();
   expect(step(t)).toBe("seer.act");
-  t.act(2, { kind: "inspect", targetSeat: 1 });
-  t.act(2, { kind: "inspect", targetSeat: null });
-  t.expire();
-  expect(t.view(2).inspection).toBeNull();
+  expect(t.view(2).actions).toEqual(["inspect"]);
+  t.expire("night");
+  t.reject(2, { kind: "inspect", targetSeat: 1 });
+  expect(t.view(2)).toMatchObject({ actions: [], inspection: null });
+  expect(t.view(2).self.card).toMatchObject({ inspections: [] });
+  expect(step(t)).toBe("seer.report");
   t.expire();
   t.expire();
   expect(step(t)).toBe("wake");
@@ -197,15 +197,16 @@ test("12 人局 · 预女猎守先守护后袭击，默认上警，选出警长�
         break;
       case "seer":
         t.act(5, { kind: "inspect", targetSeat: 1 });
-        t.expire();
         expect(step(t)).toBe("seer.report");
+        t.expire();
         break;
       case "witch":
         expect(t.view(6).attackTarget).toBe(12);
         t.act(6, { kind: "skipPotion" });
+        expect(step(t)).toBe("witch.act");
+        t.act(6, { kind: "finishPotion" });
         break;
     }
-    t.expire();
     expect(step(t)).toBe(role + ".close");
   }
   t.expire();

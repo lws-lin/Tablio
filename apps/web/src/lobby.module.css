@@ -131,8 +131,10 @@
   transform: none;
   padding: 0 12px;
 }
-.hero form button:enabled:hover {
-  background: #ffb855;
+@media (hover: hover) {
+  .hero form button:enabled:hover {
+    background: #ffb855;
+  }
 }
 .games {
   flex: 1;
@@ -201,6 +203,27 @@
 .badge svg {
   width: 16px;
   height: 16px;
+}
+.practice {
+  position: absolute;
+  left: 10px;
+  top: 8px;
+  min-height: 35px;
+  padding: 0 11px;
+  font-size: 13px;
+  background: #a4f5da;
+}
+.narrator {
+  position: absolute;
+  bottom: 9px;
+  right: 10px;
+  min-height: 35px;
+  padding: 0 10px;
+  font-size: 13px;
+  background: #e7e0ff;
+}
+.narrator svg {
+  width: 17px;
 }
 .info {
   gap: 8px;

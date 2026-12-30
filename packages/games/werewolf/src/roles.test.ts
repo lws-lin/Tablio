@@ -65,12 +65,15 @@ test("18 人自定义局 · 十种角色、双预言家、双守卫、双女巫�
   expect(t.view(15).alive).toContain(14);
   t.act(14, { kind: "badge", targetSeat: 17 });
   expect(t.state.sheriff).toBe(17);
+  expect(t.state.phase).toBe("dusk");
+  t.expire("night");
   t.expire("witch");
   t.expire("discussion");
   t.expire("vote");
   t.reject(14, { kind: "vote", targetSeat: 17 });
   t.reject(17, { kind: "vote", targetSeat: 14 }, "INVALID_TARGET");
   expect(t.view(17).choices).not.toContain(14);
+  t.expire("dusk");
   t.expire("night");
   t.expire("witch");
   t.expire("discussion");
@@ -108,6 +111,7 @@ describe("R06 守卫、女巫与死亡技能", () => {
     t.act(3, { kind: "save" });
     expect(t.expire("discussion")[0]).toMatchObject({ deaths: [] });
     t.expire("vote");
+    t.expire("dusk");
     t.expire("night");
     t.reject(5, { kind: "protect", targetSeat: 5 }, "INVALID_TARGET");
     t.act(5, { kind: "protect", targetSeat: 6 });
@@ -115,6 +119,7 @@ describe("R06 守卫、女巫与死亡技能", () => {
     t.expire("witch");
     t.expire("discussion");
     t.expire("vote");
+    t.expire("dusk");
     t.expire("night");
     t.act(5, { kind: "protect", targetSeat: 5 });
     t.act(1, { kind: "attack", targetSeat: 5 });
@@ -336,7 +341,9 @@ describe("R10 特殊狼人和骑士", () => {
     expect(t.view(7)).toMatchObject({ phase: "speech", speaker: 6 });
   });
   test("骑士决斗失败达到人数判定，直接结算", () => {
-    const t = start();
+    const t = new Table({ size: 7, counts, victory: "parity" });
+    t.expire("night");
+    t.expire("speech");
     t.act(5, { kind: "duel", targetSeat: 4 });
     expect(t.state.outcome).toEqual({ winner: "wolves", reason: "parity" });
   });

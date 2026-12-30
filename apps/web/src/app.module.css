@@ -29,6 +29,13 @@
   width: 34px;
   transform: rotate(-13deg);
 }
+:global(button),
+:global([role="button"]),
+:global(summary) {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
 :global(button) {
   font: inherit;
   cursor: pointer;
@@ -259,10 +266,6 @@
     border-color: #7864bf;
   }
 }
-.grid button:enabled:active .disc {
-  background: #fff0a5;
-  border-color: var(--ink);
-}
 .number,
 .crown,
 .indicator {
@@ -337,6 +340,20 @@
 .speaker svg {
   width: 80%;
   height: 80%;
+}
+@container seat (max-height: 62px) {
+  .speaker {
+    width: 14px;
+    height: 14px;
+    left: -2px;
+    bottom: -5px;
+  }
+}
+@container seat (max-height: 35px) {
+  .speaker {
+    left: 1px;
+    bottom: -3px;
+  }
 }
 @container (max-width: 355px) {
   .grid:is([data-columns="5"], [data-columns="6"]) .speaker {

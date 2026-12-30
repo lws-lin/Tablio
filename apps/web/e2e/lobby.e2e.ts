@@ -2,8 +2,14 @@ import { test, expect, type Page } from "@playwright/test";
 test("大厅查看规则、建房、手机加入与保留座位", async ({ page, browser }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "游戏大厅" })).toBeVisible();
-  await page.getByRole("button", { name: "查看规则" }).click();
+  const rules = page.getByRole("button", { name: "查看规则" });
+  await expect(rules).toHaveCSS(
+    "-webkit-tap-highlight-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  await rules.click();
   await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog")).toContainText("默认屠边");
   await page.getByText("知道了").click();
   await rename(page, "小林");
   await page.getByRole("button", { name: /创建房间/ }).click();

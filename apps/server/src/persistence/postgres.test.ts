@@ -6,6 +6,7 @@ import type { Action, Board, Phase } from "@tablio/contracts/werewolf";
 import { defaultBoard } from "@tablio/werewolf";
 import { openDatabase, migrateDatabase, type Database } from "./database";
 import { saveLobby, type LobbyCommand } from "./lobby";
+import { publicLobby } from "./rooms";
 import {
   matches,
   matchEvents,
@@ -289,10 +290,76 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
       wolfTeam: { votes: [{ seat: 1, targetSeat: 6 }] },
     });
     expect(await view(3)).not.toHaveProperty("wolfTeam");
-    await next("night");
+    await act(2, { kind: "attack", targetSeat: 6 });
     expect(await view(1)).toMatchObject({
       nightStep: { kind: "close", role: "wolf" },
     });
+  });
+
+  test("预言家最后提交即进入女巫阶段，重启保留各自完成状态，旧计时任务不重复结算", async () => {
+    await start({
+      size: 7,
+      counts: { wolf: 2, seer: 1, witch: 2, guard: 1, villager: 1 },
+    });
+    await next("night");
+    for (const seat of [1, 2])
+      await act(seat, { kind: "attack", targetSeat: null });
+    await act(6, { kind: "protect", targetSeat: null });
+    const nightTimer = runtime.timer(roomId)!;
+    const inspect = await act(3, { kind: "inspect", targetSeat: 1 });
+    expect(await view(3)).toMatchObject({
+      phase: "witch",
+      deadlineAt: now + 20000,
+      self: { card: { inspections: [{ seat: 1, camp: "wolf" }] } },
+    });
+    const waiting = await view(5);
+    expect(
+      await submit(4, await envelope({ kind: "finishPotion" })),
+    ).toMatchObject({ code: "FORBIDDEN" });
+    await act(4, { kind: "skipPotion" });
+    const finish = await act(4, { kind: "finishPotion" });
+    expect(await view(5)).toEqual(waiting);
+    await restart(false);
+    expect(await view(4)).toMatchObject({
+      phase: "witch",
+      potion: { kind: "skipPotion" },
+      potionFinished: true,
+      actions: [],
+    });
+    expect(await view(5)).not.toHaveProperty("potionFinished");
+    for (const [seat, cmd] of [
+      [3, inspect],
+      [4, finish],
+    ] as const)
+      expect(await submit(seat, cmd)).toEqual({
+        ok: true,
+        actionId: cmd.actionId,
+      });
+    await act(5, { kind: "skipPotion" });
+    const witchTimer = runtime.timer(roomId)!;
+    await act(5, { kind: "finishPotion" });
+    expect(await view()).toMatchObject({
+      phase: "speech",
+      deadlineAt: now + 90000,
+    });
+    const speechTimer = runtime.timer(roomId);
+    now = witchTimer.due;
+    for (const key of [nightTimer, witchTimer])
+      expect(await runtime.send(roomId, { type: "tick", key })).toMatchObject({
+        code: "STALE_TIMER",
+      });
+    expect(runtime.timer(roomId)).toEqual(speechTimer);
+    expect((await read()).snapshot.nights).toMatchObject([
+      {
+        inspections: [{ seat: 3, targetSeat: 1, camp: "wolf" }],
+        potions: [4, 5].map((seat) => ({
+          seat,
+          choice: { kind: "skipPotion" },
+        })),
+        deaths: [],
+      },
+    ]);
+    expect(await db.select().from(matchEvents)).toHaveLength(2);
   });
 
   test("夜间检查点、解药回执与过期任务跨重启，未提交的时间不扣除", async () => {
@@ -302,7 +369,14 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
     const attack = await act(1, { kind: "attack", targetSeat: 5 });
     await act(1, { kind: "wolfChat", text: "今晚五号" });
     expect(await view(5)).toEqual(privateView);
-    await act(3, { kind: "inspect", targetSeat: 1 });
+    const inspect = await act(3, { kind: "inspect", targetSeat: 1 });
+    const result = { inspections: [{ seat: 1, camp: "wolf" }] };
+    expect(await view(3)).toMatchObject({
+      phase: "night",
+      inspection: 1,
+      self: { card: result },
+    });
+    expect(await view(5)).toEqual(privateView);
     const stale = runtime.timer(roomId)!;
     now += 9100;
     await runtime.flush();
@@ -313,7 +387,21 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
       deadlineAt: now + 20900,
       wolfTeam: { votes: [{ seat: 1, targetSeat: 5 }] },
     });
-    expect(await view(3)).toMatchObject({ inspection: 1 });
+    const restored = await view(3);
+    expect(restored).toMatchObject({
+      phase: "night",
+      inspection: 1,
+      self: { card: result },
+    });
+    expect(restored.actions).not.toContain("inspect");
+    expect(await submit(3, inspect)).toEqual({
+      ok: true,
+      actionId: inspect.actionId,
+    });
+    expect(
+      await submit(3, await envelope({ kind: "inspect", targetSeat: 5 })),
+    ).toMatchObject({ ok: false, code: "FORBIDDEN" });
+    expect(await view(3)).toEqual(restored);
     expect(
       await runtime.send(roomId, { type: "tick", key: stale }),
     ).toMatchObject({ code: "STALE_TIMER" });
@@ -330,6 +418,10 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
       deadlineAt: now + 14000,
     });
     await next("speech");
+    expect((await view(3)).self.card).toMatchObject(result);
+    expect((await read()).snapshot.nights[0].inspections).toEqual([
+      { seat: 3, targetSeat: 1, camp: "wolf" },
+    ]);
     expect(await submit(4, save)).toEqual({
       ok: true,
       actionId: save.actionId,
@@ -348,6 +440,134 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
       { seq: 1 },
       { seq: 2, event: { type: "dawn", deaths: [] } },
     ]);
+  });
+
+  test("旧六人房和夜间快照保留人数判定，缺少双药开关时按单药规则恢复", async () => {
+    await prepare({ victory: "parity" });
+    const [legacy] = await db
+      .update(rooms)
+      .set({ config: sql`${rooms.config} - 'witchDoublePotion'` })
+      .where(eq(rooms.id, roomId))
+      .returning();
+    const roster = await db
+      .select()
+      .from(members)
+      .where(eq(members.roomId, roomId));
+    const legacyRules = { victory: "parity", witchDoublePotion: false };
+    expect(publicLobby(legacy, roster).board).toMatchObject(legacyRules);
+    const started = await lobby(1, { type: "start", version: 1 });
+    if (!started.ok) throw Error(started.code);
+    matchId = started.matchId!;
+    expect((await read()).snapshot.board).toMatchObject(legacyRules);
+    await next("night");
+    await act(1, { kind: "attack", targetSeat: 5 });
+    await next("witch");
+    await db
+      .update(matches)
+      .set({
+        snapshot: sql`${matches.snapshot} #- '{board,witchDoublePotion}'`,
+      })
+      .where(eq(matches.id, matchId));
+    await restart(false);
+    expect((await read()).snapshot.board).toMatchObject(legacyRules);
+    const witch = await view(4);
+    expect(witch.actions).toEqual(expect.arrayContaining(["save", "poison"]));
+    expect(witch.actions).not.toContain("saveAndPoison");
+    expect(
+      await submit(4, await envelope({ kind: "saveAndPoison", targetSeat: 1 })),
+    ).toMatchObject({ ok: false, code: "FORBIDDEN" });
+  });
+
+  test("双药改选与重试跨重启，夜末只结算最后一次选择", async () => {
+    await start();
+    await next("night");
+    await act(1, { kind: "attack", targetSeat: 5 });
+    await next("witch");
+    const before = await view(5);
+    const both = { kind: "saveAndPoison", targetSeat: 1 } as const;
+    let saved = await act(4, both);
+    for (const single of [
+      { kind: "save" },
+      { kind: "poison", targetSeat: 2 },
+      { kind: "skipPotion" },
+    ] as const) {
+      await act(4, single);
+      expect(await submit(4, saved)).toEqual({
+        ok: true,
+        actionId: saved.actionId,
+      });
+      expect((await read()).snapshot.night.potions[4]).toEqual(single);
+      saved = await act(4, both);
+    }
+    expect(await view(5)).toEqual(before);
+    await restart(false);
+    expect(await view(4)).toMatchObject({
+      phase: "witch",
+      board: { witchDoublePotion: true },
+      attackTarget: 5,
+      potion: both,
+      self: { card: { antidote: true, poison: true } },
+    });
+    expect(await view(5)).not.toHaveProperty("potion");
+    expect(await submit(4, saved)).toEqual({
+      ok: true,
+      actionId: saved.actionId,
+    });
+    expect(
+      await submit(4, { ...saved, action: { ...both, targetSeat: 2 } }),
+    ).toMatchObject({ code: "CONFLICT" });
+    await next("lastWords");
+    expect(await view(4)).toMatchObject({
+      self: { card: { antidote: false, poison: false } },
+      alive: [2, 3, 4, 5, 6],
+      history: [{ type: "dawn", deaths: [1] }],
+    });
+    expect((await read()).snapshot.nights).toMatchObject([
+      {
+        targetSeat: 5,
+        potions: [{ seat: 4, choice: both }],
+        deaths: [{ seat: 1, causes: ["poison"] }],
+      },
+    ]);
+    expect(JSON.stringify(await db.select().from(matchEvents))).not.toContain(
+      both.kind,
+    );
+  });
+
+  test("空查验不落库，重启仍能查验，超时不代选且次夜仍可查验", async () => {
+    await start({ speechMode: "free" });
+    await next("night");
+    const cmd = await envelope({ kind: "inspect", targetSeat: 5 });
+    for (const action of [
+      { kind: "inspect" },
+      { kind: "inspect", targetSeat: null },
+    ]) {
+      expect(await submit(3, { ...cmd, action })).toMatchObject({
+        ok: false,
+        code: "INVALID_ACTION",
+      });
+    }
+    expect(await db.select().from(receipts)).toHaveLength(0);
+    expect((await read()).snapshot.night.inspections).toEqual({});
+    await restart(true);
+    const restored = await view(3);
+    expect(restored).toMatchObject({
+      phase: "night",
+      inspection: null,
+      self: { card: { inspections: [] } },
+    });
+    expect(restored.actions).toContain("inspect");
+    await next("witch");
+    await next("discussion");
+    expect((await read()).snapshot.nights[0].inspections).toEqual([]);
+    await next("vote");
+    await next("dusk");
+    await next("night");
+    expect((await view(3)).actions).toContain("inspect");
+    await act(3, { kind: "inspect", targetSeat: 5 });
+    expect((await view(3)).self.card).toMatchObject({
+      inspections: [{ seat: 5, camp: "good" }],
+    });
   });
 
   test("S04 改票保留最后选择和剩余 12 秒，重复到期任务只放逐一次", async () => {
@@ -374,6 +594,20 @@ describe.skipIf(!url)("PostgreSQL 对局持久化", () => {
       { ok: false, code: "STALE_TIMER" },
     ]);
     expect(await view()).toMatchObject({ phase: "lastWords", speaker: 3 });
+    await next("dusk");
+    expect(await view()).toMatchObject({ day: 1, deadlineAt: now + 20000 });
+    now += 7000;
+    expect(await pause(true)).toEqual({ ok: true });
+    await restart(true);
+    expect(await view()).toMatchObject({
+      phase: "dusk",
+      paused: true,
+      remainingMs: 13000,
+    });
+    expect(await pause(false)).toEqual({ ok: true });
+    expect(await view()).toMatchObject({ deadlineAt: now + 13000 });
+    await next("night");
+    expect(await view()).toMatchObject({ day: 2 });
     expect(
       (await read()).snapshot.history.filter((e) => e.type === "ballot"),
     ).toHaveLength(1);

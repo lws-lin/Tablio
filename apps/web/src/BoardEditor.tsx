@@ -21,6 +21,7 @@ const notices = {
   INITIAL_PARITY: "人数判定要求狼人少于半数",
 };
 const flags = {
+  witchDoublePotion: "女巫同夜可用两瓶药",
   sheriff: "警长竞选",
   wolfSelfTarget: "允许自刀",
   guardAndSaveKills: "同守同救出局",
@@ -347,6 +348,8 @@ function TimePanel({
 
 type Props = {
   board: Board;
+  compact?: boolean;
+  saveHint?: string;
   version: number;
   host: boolean;
   disabled: boolean;
@@ -357,18 +360,28 @@ export function BoardEditor(props: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className={s.summary} onClick={() => setOpen(true)}>
-        <strong>
+      {props.compact ? (
+        <button
+          aria-label="本局规则"
+          title="本局规则"
+          onClick={() => setOpen(true)}
+        >
           <Icon name="book" />
-          {host ? "配置板子" : "本局规则"} ·{" "}
-          {custom(board) ? "自定义" : "标准局"} · {victories[board.victory]}
-        </strong>
-        <span>
-          {lineup(board).map((role) => (
-            <span key={role}>{role}</span>
-          ))}
-        </span>
-      </button>
+        </button>
+      ) : (
+        <button className={s.summary} onClick={() => setOpen(true)}>
+          <strong>
+            <Icon name="book" />
+            {host ? "配置板子" : "本局规则"} ·{" "}
+            {custom(board) ? "自定义" : "标准局"} · {victories[board.victory]}
+          </strong>
+          <span>
+            {lineup(board).map((role) => (
+              <span key={role}>{role}</span>
+            ))}
+          </span>
+        </button>
+      )}
       {open &&
         createPortal(
           <BoardSheet {...props} onClose={() => setOpen(false)} />,
@@ -380,6 +393,7 @@ export function BoardEditor(props: Props) {
 
 function BoardSheet({
   board,
+  saveHint,
   version,
   host,
   disabled,
@@ -492,7 +506,9 @@ function BoardSheet({
       </div>
       <div className={s.bottom}>
         <span role="status" data-warning={!!hint}>
-          {hint || (host ? "保存后全员需重新准备" : "由房主配置板子")}
+          {hint ||
+            saveHint ||
+            (host ? "保存后全员需重新准备" : "由房主配置板子")}
         </span>
         {host ? (
           <button disabled={disabled || !check.ok} onClick={save}>

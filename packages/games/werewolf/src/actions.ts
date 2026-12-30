@@ -5,6 +5,7 @@ import {
 } from "@tablio/contracts/werewolf";
 import {
   beginNight,
+  expire,
   endSpeech,
   explode,
   duel,
@@ -46,14 +47,24 @@ export function actionsFor(s: MatchState, p: Player): ActionKind[] {
       return s.confirmed.includes(p.seat) ? [] : ["confirm"];
     case "night":
       if (isWolf(p.card.role)) return ["attack", "wolfChat"];
-      if (p.card.role === "seer") return ["inspect"];
+      if (p.card.role === "seer" && !Object.hasOwn(s.night.inspections, p.seat))
+        return ["inspect"];
       if (p.card.role === "guard") return ["protect"];
       break;
     case "witch":
-      if (p.card.role === "witch") {
-        if (canSave(s, p)) allowed.push("save");
+      if (
+        p.card.role === "witch" &&
+        !s.night.finishedPotions?.includes(p.seat)
+      ) {
+        const save = canSave(s, p);
+        if (save) allowed.push("save");
         if (p.card.poison) allowed.push("poison");
-        if (allowed.length) allowed.push("skipPotion");
+        if (s.board.witchDoublePotion && save && p.card.poison)
+          allowed.push("saveAndPoison");
+        if (allowed.length) {
+          allowed.push("skipPotion");
+          if (s.night.potions[p.seat]) allowed.push("finishPotion");
+        }
       }
       break;
     case "nomination":
@@ -98,6 +109,7 @@ export function actionsFor(s: MatchState, p: Player): ActionKind[] {
     case "sheriffPkVote":
       if (canVote(s, p, s.phase)) allowed.push("vote");
       break;
+    case "dusk":
     case "result":
       break;
   }
@@ -118,6 +130,21 @@ export function validTarget(s: MatchState, p: Player, a: Action) {
   if (a.kind === "allowMic") return s.speech.requests.includes(target.seat);
   if (a.kind === "vote") return s.candidates.includes(target.seat);
   return true;
+}
+
+// Only check after an actual decision. Empty groups keep their full time so
+// the public schedule doesn't announce a death or an exhausted potion supply.
+function nightTurnComplete(s: MatchState) {
+  return s.players.every((p) => {
+    const allowed = actionsFor(s, p);
+    if (allowed.includes("attack"))
+      return Object.hasOwn(s.night.attacks, p.seat);
+    if (allowed.includes("protect"))
+      return Object.hasOwn(s.night.protections, p.seat);
+    // Seers and witches lose their actions once they confirm. Chat and a
+    // witch's editable choice never count as a completed turn.
+    return !allowed.includes("inspect") && !allowed.includes("skipPotion");
+  });
 }
 
 export function perform(
@@ -141,14 +168,17 @@ export function perform(
       s.night.chat.push({ seat, text: a.text });
       break;
     case "inspect":
-      if (a.targetSeat === null) delete s.night.inspections[seat];
-      else s.night.inspections[seat] = a.targetSeat;
+      s.night.inspections[seat] = a.targetSeat;
       break;
     case "save":
     case "poison":
+    case "saveAndPoison":
     case "skipPotion":
       // One slot per player. Replacing a draft does not spend either potion.
       s.night.potions[seat] = a;
+      break;
+    case "finishPotion":
+      (s.night.finishedPotions ??= []).push(seat);
       break;
     case "endSpeech":
       endSpeech(s, ctx);
@@ -193,4 +223,12 @@ export function perform(
       passBadge(s, a.targetSeat, ctx);
       break;
   }
+  if (
+    (a.kind === "attack" ||
+      a.kind === "protect" ||
+      a.kind === "inspect" ||
+      a.kind === "finishPotion") &&
+    nightTurnComplete(s)
+  )
+    expire(s, ctx);
 }

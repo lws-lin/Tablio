@@ -54,6 +54,10 @@
   padding: 0 12px;
   background: #ebe3ff;
 }
+.test .adjust {
+  width: 34px;
+  padding: 0;
+}
 .test span {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -62,13 +66,13 @@
   flex: none;
 }
 .cue {
-  margin: -5px 0 16px;
+  margin: 0;
   gap: 11px;
   background: #eae4ff;
   color: var(--ink);
   border: 2px solid var(--ink);
   box-shadow: 0 4px var(--ink);
-  padding: 10px 13px;
+  padding: 6px 10px;
   border-radius: 18px;
   font-weight: 750;
   font-size: 14px;
@@ -121,12 +125,28 @@
   }
 }
 @media (max-height: 735px) {
-  [data-large="true"] .cue {
+  .cue {
     padding-block: 5px;
-    margin-bottom: 10px;
+
     font-size: 13px;
   }
-  [data-large="true"] .cue small[data-optional="true"] {
+  .cue small[data-optional="true"] {
     display: none;
+  }
+}
+
+@media (max-height: 500px) and (min-width: 540px) {
+  .cue {
+    flex-wrap: wrap;
+    padding: 5px 8px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .cueIcon:not(button) {
+    display: none;
+  }
+  button.cueIcon {
+    width: 30px;
+    min-height: 30px;
   }
 }

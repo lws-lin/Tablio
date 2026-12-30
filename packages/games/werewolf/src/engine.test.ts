@@ -47,8 +47,9 @@ describe("R01 预设", () => {
         ...Object.fromEntries(gods.split(" ").map((r) => [r, 1])),
       };
       expect(board.counts).toEqual(expected);
+      expect(board.witchDoublePotion).toBe(true);
       expect(board.sheriff).toBe(size >= 10);
-      expect(board.victory).toBe(size >= 9 ? "eliminateGroup" : "parity");
+      expect(board.victory).toBe("eliminateGroup");
       const result = createMatch({ board, players: seats(size) });
       if (!result.ok) throw Error(result.code);
       expect(result.warnings).toEqual([]);
@@ -69,6 +70,8 @@ describe("R01 预设", () => {
     ]);
     expect(werewolf.capacity).toBe(6);
     expect(werewolf.rules.join("")).toContain("PK");
+    expect(defaultBoard(12, "twelveGuard").victory).toBe("eliminateGroup");
+    expect(defaultBoard(12, "twelveGuard").witchDoublePotion).toBe(true);
     expect(defaultBoard(12, "twelveGuard").counts).toEqual({
       wolf: 4,
       villager: 4,
@@ -121,7 +124,7 @@ describe("R02 自定义板子", () => {
       villager: 5 - wolves,
       seer: 1,
     };
-    expect(validateBoard({ ...six, counts })).toEqual({
+    expect(validateBoard({ ...six, counts, victory: "parity" })).toEqual({
       ok: false,
       code: "INITIAL_PARITY",
     });

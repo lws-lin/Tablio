@@ -44,12 +44,21 @@ export function beginNight(s: MatchState, now: number) {
   enter(s, "night", now, s.board.nightSeconds);
 }
 
-function completeCycle(s: MatchState, now: number) {
+function completeCycle(s: MatchState, now: number, next: "dusk" | "nextNight") {
   s.peacefulCycles = s.hadDeath ? 0 : s.peacefulCycles + 1;
   if (s.peacefulCycles >= s.board.drawAfterCycles) {
     finish(s, { winner: "draw", reason: "peacefulCycles" });
     return;
   }
+  // Vote results stay visible after all death skills and last words.
+  if (next === "dusk") {
+    s.candidates = [];
+    return enter(s, "dusk", now, 20);
+  }
+  nextNight(s, now);
+}
+
+function nextNight(s: MatchState, now: number) {
   s.day++;
   beginNight(s, now);
 }
@@ -131,8 +140,9 @@ function resume(s: MatchState, after: Continuation | null, ctx: TurnContext) {
   switch (after.kind) {
     case "discussion":
       return beginDiscussion(s, ctx);
+    case "dusk":
     case "nextNight":
-      return completeCycle(s, ctx.now);
+      return completeCycle(s, ctx.now, after.kind);
     case "resumeElection":
       return electionDecision(s, resumeElection(s, ctx.now), ctx);
     case "resumeDay": {
@@ -241,7 +251,7 @@ function finishSpeeches(
   if (phase === "speech" && s.board.speechMode === "mixed") {
     enter(s, "discussion", now, s.board.discussionSeconds);
   } else if (!openPoll(s, phase === "pkSpeech" ? "pkVote" : "vote", now)) {
-    completeCycle(s, now);
+    completeCycle(s, now, "dusk");
   }
 }
 
@@ -253,7 +263,7 @@ function exile(s: MatchState, phase: "vote" | "pkVote", ctx: TurnContext) {
       resolve(
         s,
         [{ seat: selected, cause: "exile" }],
-        { kind: "nextNight" },
+        { kind: "dusk" },
         ctx.now,
       ),
       ctx,
@@ -261,7 +271,7 @@ function exile(s: MatchState, phase: "vote" | "pkVote", ctx: TurnContext) {
   } else if (phase === "vote" && tied.length) {
     s.candidates = tied;
     speak(s, "pkSpeech", tied, ctx.now);
-  } else completeCycle(s, ctx.now);
+  } else completeCycle(s, ctx.now, "dusk");
 }
 
 export function endSpeech(s: MatchState, ctx: TurnContext) {
@@ -301,6 +311,8 @@ export function expire(s: MatchState, ctx: TurnContext) {
   switch (s.phase) {
     case "deal":
       return beginNight(s, ctx.now);
+    case "dusk":
+      return nextNight(s, ctx.now);
     case "night":
       lockNight(s, ctx);
       if (s.board.counts.witch)

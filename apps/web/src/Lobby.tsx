@@ -2,6 +2,7 @@ import { Icon, Logo } from "./Pieces";
 import { useRef, useState } from "react";
 import type { Room, Game, Member, PlayMode } from "@tablio/contracts";
 import { ModePicker } from "./Hosting";
+import { NarratorSettings, useVoice } from "./NarratorSettings";
 import { Avatar, savedAvatar, saveAvatar, thumbnail } from "./Avatar";
 import styles from "./lobby.module.css";
 import { RecoverSeat, type Send } from "./Recovery";
@@ -27,6 +28,29 @@ export function initialName() {
   return (
     localStorage.getItem("tablio.nickname") ||
     "玩家" + Math.floor(1000 + Math.random() * 9000)
+  );
+}
+
+function HostOptions({ mode }: { mode: PlayMode }) {
+  const voice = useVoice();
+  return (
+    <>
+      <span className={styles.genre}>
+        {mode === "online"
+          ? "线上异地"
+          : voice.supported
+            ? "线下同桌"
+            : "线下同桌 · 文字主持"}
+      </span>
+      {voice.supported && (
+        <NarratorSettings
+          voice={voice}
+          preview
+          className={styles.narrator}
+          label={"播报设置 · " + voice.preferences.rate + "×"}
+        />
+      )}
+    </>
   );
 }
 
@@ -295,18 +319,32 @@ export function Lobby({
         {games.map((game) => (
           <article key={game.id} data-game={game.id}>
             <div className={styles.cover}>
+              {import.meta.env.DEV && game.id === "werewolf" && !room && (
+                <button
+                  className={styles.practice}
+                  title="开发版 · 在本机模拟一局狼人杀"
+                  onClick={() => location.assign("/simulate?mode=" + mode)}
+                >
+                  <Icon name="cards" />
+                  单人模拟
+                </button>
+              )}
               <span className={styles.badge}>
                 <Icon name="people" />
                 {game.formal ? "5–18" : game.capacity} 人
               </span>
               <h3>{game.title}</h3>
-              <span className={styles.genre}>
-                {game.formal
-                  ? (room?.mode ?? mode) === "local"
-                    ? "线下同桌 · 语音主持"
-                    : "自动主持 · 进房语音"
-                  : game.genre}
-              </span>
+              {game.formal && !room ? (
+                <HostOptions mode={mode} />
+              ) : (
+                <span className={styles.genre}>
+                  {game.formal
+                    ? room?.mode === "local"
+                      ? "线下同桌 · 语音主持"
+                      : "自动主持 · 进房语音"
+                    : game.genre}
+                </span>
+              )}
             </div>
             <div className={styles.info}>
               {game.formal && !room ? (

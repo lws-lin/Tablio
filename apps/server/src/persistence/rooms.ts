@@ -2,6 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { and, eq, ne, lte, inArray, sql } from "drizzle-orm";
 import type { Command, PlayMode, Room } from "@tablio/contracts";
 import { defaultBoard } from "@tablio/werewolf";
+import { boardFromSnapshot } from "@tablio/werewolf/engine";
 import type { Database, Tx } from "./database";
 import { sessionDigest } from "./credentials";
 import {
@@ -261,7 +262,7 @@ export function publicLobby(room: RoomRow, roster: MemberRow[]): Room {
     inviteId: room.inviteId,
     phase: "lobby",
     capacity: room.config.size,
-    board: room.config,
+    board: boardFromSnapshot(room.config),
     configVersion: room.configVersion,
     locked: room.locked,
     allowSeats: room.allowSeats,

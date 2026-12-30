@@ -359,18 +359,16 @@ describe.skipIf(!dbUrl)("正式房 Socket.IO", () => {
     for (const table of [matches, matchEvents, matchPlayers])
       expect(await db.select().from(table)).toHaveLength(0);
   });
-  test("六人夜间同序推进，查验、刀口、女巫选择只下发本人", async () => {
+  test("六人夜间提交齐后立即同步下一阶段，查验、刀口与用药只下发本人", async () => {
     const host = await table();
-    await host.send({
-      type: "configure",
-      version: 1,
-      board: { ...defaultBoard(6), nightSeconds: 2, witchSeconds: 2 },
-    });
-    await deal(2);
+    await expect.poll(() => host.room()?.board?.witchDoublePotion).toBe(true);
+    await deal();
     const role = (name: string) =>
       peers.find((p) => p.view()?.self.card.role === name)!;
-    const wolf = role("wolf"),
-      witch = role("witch"),
+    const [wolf, mate] = peers.filter(
+      (p) => p.view()?.self.card.role === "wolf",
+    );
+    const witch = role("witch"),
       seer = role("seer"),
       villager = role("villager");
     const seat = villager.view()!.self.seat;
@@ -381,31 +379,68 @@ describe.skipIf(!dbUrl)("正式房 Socket.IO", () => {
     expect(
       (await wolf.send(act(wolf, { kind: "attack", targetSeat: seat }))).ok,
     ).toBe(true);
+    const inspect = act(seer, { kind: "inspect", targetSeat: seat });
+    expect(await seer.send(inspect)).toEqual({
+      ok: true,
+      actionId: inspect.actionId,
+    });
+    const result = { inspections: [{ seat, camp: "good" }] };
+    await expect
+      .poll(() => seer.view())
+      .toMatchObject({
+        phase: "night",
+        inspection: seat,
+        self: { card: result },
+      });
+    expect(seer.view()!.actions).not.toContain("inspect");
+    await mate.send(act(mate, { kind: "wolfChat", text: "跟我投" }));
+    await expect
+      .poll(() => wolf.view())
+      .toMatchObject({
+        phase: "night",
+        wolfTeam: { chat: [{ text: "跟我投" }] },
+      });
     expect(
-      (await seer.send(act(seer, { kind: "inspect", targetSeat: seat }))).ok,
+      (await mate.send(act(mate, { kind: "attack", targetSeat: seat }))).ok,
     ).toBe(true);
     await expect
-      .poll(() => witch.view(), { timeout: 3500 })
-      .toMatchObject({ phase: "witch", attackTarget: seat });
-    await expect
-      .poll(() => seer.view()?.self.card)
-      .toMatchObject({ inspections: [{ seat, camp: "good" }] });
+      .poll(() => peers.every((p) => p.view()?.phase === "witch"))
+      .toBe(true);
+    expect(witch.view()).toMatchObject({ attackTarget: seat });
+    expect(seer.view()!.self.card).toMatchObject(result);
+    const both = {
+      kind: "saveAndPoison",
+      targetSeat: wolf.view()!.self.seat,
+    } as const;
+    expect(witch.view()!.actions).toContain(both.kind);
+    expect((await witch.send(act(witch, both))).ok).toBe(true);
+    await expect.poll(() => witch.view()).toMatchObject({ potion: both });
     await witch.send(act(witch, { kind: "save" }));
     await expect
       .poll(() => witch.view())
-      .toMatchObject({ potion: { kind: "save" } });
+      .toMatchObject({ phase: "witch", potion: { kind: "save" } });
+    expect((await witch.send(act(witch, { kind: "finishPotion" }))).ok).toBe(
+      true,
+    );
+    await expect
+      .poll(() => peers.every((p) => p.view()?.phase === "speech"))
+      .toBe(true);
     for (const p of peers) {
       if (p !== witch)
-        expect(JSON.stringify(p.views)).not.toMatch(/attackTarget|"potion"/);
+        expect(JSON.stringify(p.views)).not.toMatch(
+          /attackTarget|"potion"|potionFinished|saveAndPoison|finishPotion/,
+        );
       if (p !== seer)
-        expect(JSON.stringify(p.views)).not.toContain("inspection");
+        expect(JSON.stringify([p.views, p.snapshots])).not.toMatch(
+          /inspection|"camp"/,
+        );
     }
-    await expect
-      .poll(() => villager.view(), { timeout: 3500 })
-      .toMatchObject({
-        phase: "speech",
-        history: [{ type: "dawn", deaths: [] }],
-      });
-    expect(witch.view()!.self.card).toMatchObject({ antidote: false });
+    expect(villager.view()).toMatchObject({
+      history: [{ type: "dawn", deaths: [] }],
+    });
+    expect(witch.view()!.self.card).toMatchObject({
+      antidote: false,
+      poison: true,
+    });
   }, 10000);
 });

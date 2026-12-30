@@ -1,6 +1,15 @@
 import { test, expect, type Locator } from "@playwright/test";
 import { io, type Socket } from "socket.io-client";
 import type { Events, Requests, MatchView } from "@tablio/contracts";
+import {
+  checkMatchSeats,
+  confirmIdentity,
+  details,
+  expectResult,
+  identity,
+  roleName,
+  viewReplay,
+} from "./match";
 
 async function checkGrid(grid: Locator) {
   const items = grid.getByRole("button");
@@ -92,7 +101,7 @@ test("18 人满房，设置、播报、成员管理、投票与复盘保持紧�
     await page.getByRole("radio", { name: "自由讨论", exact: true }).check();
     await page.getByRole("tab", { name: "计时" }).click();
     for (const [name, time] of [
-      ["夜间行动", "3"],
+      ["夜间行动", "4"],
       ["女巫", "1"],
       ["自由讨论", "6"],
       ["投票", "6"],
@@ -227,6 +236,8 @@ test("18 人满房，设置、播报、成员管理、投票与复盘保持紧�
     await button("返回").click();
     await button("关闭").click();
     await button("查看身份").click();
+    await expect(identity(page)).toBeVisible();
+    const amGuard = (await roleName(page)) === "守卫";
     await expect.poll(() => views.size).toBe(17);
     await Promise.all(
       peers.map(async (p) => {
@@ -244,18 +255,47 @@ test("18 人满房，设置、播报、成员管理、投票与复盘保持紧�
         ).toBe(true);
       }),
     );
-    await button("确认身份").click();
+    await confirmIdentity(page);
     await expect(page.getByRole("heading", { name: "守卫行动" })).toBeVisible({
       timeout: 8000,
     });
     const table = seats("对局座位");
-    await page.evaluate(() => window.scrollTo(0, 0));
     await expect(table).toHaveCount(0);
     await capture("night");
+    const guard = peers.find((p) => views.get(p)?.self.card.role === "guard");
+    expect(!!guard).toBe(!amGuard);
+    if (guard) {
+      await expect(page.getByText(/请保持闭眼/)).toBeVisible();
+      await expect(
+        button(/^(开始行动|收起|收起行动|查看结果|查看身份)$/),
+      ).toHaveCount(0);
+      await expect
+        .poll(() => views.get(guard)?.actions.includes("protect"))
+        .toBe(true);
+      const { phaseId, matchId } = views.get(guard)!;
+      const reply = await guard.timeout(3000).emitWithAck("command", {
+        type: "match.action",
+        matchId,
+        phaseId,
+        actionId: "skip-guard",
+        action: { kind: "protect", targetSeat: null },
+      });
+      expect(reply.ok).toBe(true);
+    } else {
+      await button("开始行动").click();
+      await checkMatchSeats(page, 18);
+      await button("空守").click();
+    }
+    await expect(page.getByRole("heading", { name: "守卫请闭眼" })).toBeVisible(
+      {
+        timeout: 2000,
+      },
+    );
+    await expect(table).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "自由讨论" })).toBeVisible({
       timeout: 40000,
     });
-    await checkGrid(table);
+    await checkMatchSeats(page, 18);
     await button("对局菜单").click();
     await capture("menu");
     await devices.click();
@@ -267,28 +307,57 @@ test("18 人满房，设置、播报、成员管理、投票与复盘保持紧�
     await expect(page.getByRole("heading", { name: "放逐投票" })).toBeVisible({
       timeout: 9500,
     });
-    await table.getByRole("button").last().click();
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await expect(
-      page.locator("section strong").filter({ hasText: lastName }),
-    ).toBeVisible();
+    const center = details(page);
+    await table.getByRole("button", { name: /^18 号/ }).click();
+    await expect(center.getByRole("group", { name: "本轮行动" })).toContainText(
+      lastName,
+    );
     await expect(button("投票 18 号")).toBeInViewport({ ratio: 1 });
     await capture("vote");
     await page.setViewportSize({ width: 320, height: 568 });
-    await checkGrid(table);
+    await checkMatchSeats(page, 18);
     await capture("vote-small");
     await expect(button("投票 18 号")).toBeInViewport({ ratio: 1 });
     await button("弃票").click();
+    await expectResult(page, "本局平局", "无人出局轮数达到上限");
+    await expect(button("重播结果")).toHaveCount(0);
+    await capture("outcome-small");
+    await viewReplay(page);
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole("heading", { name: "全局复盘" })).toBeVisible({
-      timeout: 10000,
-    });
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await checkGrid(table);
+    await checkMatchSeats(page, 18);
     await capture("result");
-    await page.getByText("查看票型 · 18 人").click();
-    await expect(page.getByText("18 → 弃票", { exact: true })).toBeVisible();
+    const lineup = center.getByText("座位与身份 · 18 人");
+    await lineup.click();
+    await expect(center.getByText("18 号 · " + lastName)).toBeVisible();
+    await lineup.click();
+    await center.getByText("查看票型 · 18 人").click();
+    const grouped = center.getByLabel("投票分组");
+    await expect(grouped.locator("dt")).toHaveText(["弃票"]);
+    await expect(grouped.locator("dd:last-child")).toHaveText("18 人");
+    const abstentions = grouped.locator("dd span");
+    await expect(abstentions).toHaveText(
+      Array.from({ length: 18 }, (_, i) => String(i + 1)),
+    );
+    const lastBallot = abstentions.last();
+    await lastBallot.scrollIntoViewIfNeeded();
+    await expect(lastBallot).toBeInViewport();
     await capture("ballots");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await center.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    const positions = await checkMatchSeats(page, 18);
+    await center.press("End");
+    await expect
+      .poll(() => center.evaluate((node) => node.scrollTop))
+      .toBeGreaterThan(0);
+    await expect(lastBallot).toBeInViewport();
+    expect(await checkMatchSeats(page, 18)).toEqual(positions);
+    await expect(button("再来一局")).toBeInViewport({ ratio: 1 });
+    await capture("result-small");
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await checkMatchSeats(page, 18);
+    await capture("result-wide");
     await button("再来一局").click();
     await expect(button("准备好了")).toBeVisible();
   } finally {

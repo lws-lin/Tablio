@@ -39,13 +39,21 @@ test("六人局从看牌到复盘、重新准备和第二局", () => {
     });
   for (const seat of [3, 4, 5, 6])
     expect(t.view(seat)).toStrictEqual(before[seat - 1]);
-  t.act(3, { kind: "inspect", targetSeat: 1 });
-  for (const seat of [4, 5, 6])
-    expect(t.view(seat)).toStrictEqual(before[seat - 1]);
-  expect(t.view(3).self.card).toEqual({ role: "seer", inspections: [] });
   expect(t.state.deadlineAt).toBe(38700);
-
-  expect(t.expire("witch")).toEqual([]);
+  t.clock.now = 13700;
+  expect(t.act(3, { kind: "inspect", targetSeat: 1 }).events).toEqual([]);
+  expect(t.state.phase).toBe("witch");
+  for (const seat of [4, 5, 6])
+    expect(t.view(seat)).toStrictEqual({
+      ...before[seat - 1],
+      phase: "witch",
+      phaseId: before[seat - 1].phaseId + 1,
+      deadlineAt: 33700,
+      ...(seat === 4 && {
+        actions: ["save", "poison", "saveAndPoison", "skipPotion"],
+        attackTarget: 5,
+      }),
+    });
   expect(t.view(3).self.card).toEqual({
     role: "seer",
     inspections: [{ seat: 1, camp: "wolf" }],
@@ -62,7 +70,7 @@ test("六人局从看牌到复盘、重新准备和第二局", () => {
     expect(t.view(seat)).not.toHaveProperty("attackTarget");
     expect(t.view(seat)).toStrictEqual(locked[seat - 1]);
   }
-  expect(t.state.deadlineAt).toBe(58700);
+  expect(t.state.deadlineAt).toBe(33700);
   expect(t.expire("speech")).toEqual([{ type: "dawn", day: 1, deaths: [] }]);
   expect(t.view(4).self.card).toEqual({
     role: "witch",
@@ -101,6 +109,8 @@ test("六人局从看牌到复盘、重新准备和第二局", () => {
     alive: [2, 3, 4, 5, 6],
   });
   t.act(1, { kind: "endSpeech" });
+  expect(t.state.phase).toBe("dusk");
+  t.expire("night");
   expect(t.state).toMatchObject({ day: 2, phase: "night" });
   t.reject(1, { kind: "attack", targetSeat: 6 });
   t.act(2, { kind: "attack", targetSeat: 6 });
@@ -262,13 +272,17 @@ describe("夜间行动与结算", () => {
           counts: { wolf: 5, witch: 1, villager: 5 },
         });
         t.expire("night");
+        const draw = vi.fn(() => pick);
+        t.clock.randomBelow = draw;
         t.act(1, { kind: "attack", targetSeat: 11 });
         votes.forEach((targetSeat, i) =>
           t.act(i + 1, { kind: "attack", targetSeat }),
         );
-        const draw = vi.fn(() => pick);
-        t.clock.randomBelow = draw;
-        t.expire("witch");
+        if (votes.length === 5) expect(t.state.phase).toBe("witch");
+        else {
+          expect(draw).not.toHaveBeenCalled();
+          t.expire("witch");
+        }
         expect(draw.mock.calls).toEqual([[2]]);
         expect(t.view(6).attackTarget).toBe(targets[pick]);
       }
@@ -280,21 +294,26 @@ describe("夜间行动与结算", () => {
     t.reject(4, { kind: "save" });
   });
 
-  test("R05 禁止自刀仍能刀队友，查验可改、撤回、重复，锁定后只见阵营", () => {
+  test("R05 禁止自刀仍能刀队友，查验立即获知阵营，同夜锁定，次夜可重复查验", () => {
     const t = new Table({ wolfSelfTarget: false, speechMode: "free" });
     t.expire("night");
     t.reject(1, { kind: "attack", targetSeat: 1 }, "INVALID_TARGET");
     t.act(1, { kind: "attack", targetSeat: 2 });
-    t.act(3, { kind: "inspect", targetSeat: 2 });
-    t.act(3, { kind: "inspect", targetSeat: null });
-    expect(t.view(3).inspection).toBeNull();
     t.act(3, { kind: "inspect", targetSeat: 4 });
+    t.reject(3, { kind: "inspect", targetSeat: 2 });
+    expect(t.view(3)).toMatchObject({
+      actions: [],
+      inspection: 4,
+      self: { card: { inspections: [{ seat: 4, camp: "good" }] } },
+    });
     t.expire("witch");
     expect(t.view(4).attackTarget).toBe(2);
     t.expire("lastWords");
     t.expire("discussion");
     t.expire("vote");
+    t.expire("dusk");
     t.expire("night");
+    expect(t.view(3)).toMatchObject({ actions: ["inspect"], inspection: null });
     t.reject(3, { kind: "inspect", targetSeat: 2 }, "INVALID_TARGET");
     t.act(3, { kind: "inspect", targetSeat: 4 });
     t.expire("witch");
@@ -307,6 +326,144 @@ describe("夜间行动与结算", () => {
     });
   });
 
+  test.each(["online", "local"] as const)(
+    "%s 空目标或无效查验不消耗机会和请求号，补选成功才结束阶段",
+    (mode) => {
+      const t = new Table({}, mode);
+      t.expire("night");
+      if (mode === "local") {
+        t.expire("night");
+        t.expire("night");
+      }
+      for (const seat of [1, 2])
+        t.act(seat, { kind: "attack", targetSeat: null });
+      if (mode === "local") {
+        t.expire("night");
+        t.expire("night");
+      }
+      const before = structuredClone(t.state);
+      const command = t.command({ kind: "inspect", targetSeat: 2 });
+      for (const action of [
+        { kind: "inspect" },
+        { kind: "inspect", targetSeat: null },
+        { kind: "inspect", targetSeat: 0 },
+        { kind: "inspect", targetSeat: 19 },
+        { kind: "inspect", targetSeat: 1.5 },
+        { kind: "inspect", targetSeat: "2" },
+      ]) {
+        expect(
+          applyAction(t.state, "m3", { ...command, action }, t.clock),
+        ).toEqual({
+          ok: false,
+          code: "INVALID_ACTION",
+        });
+      }
+      t.reject(3, { kind: "inspect", targetSeat: 3 }, "INVALID_TARGET");
+      t.reject(3, { kind: "inspect", targetSeat: 7 }, "INVALID_TARGET");
+      expect(t.state).toEqual(before);
+      expect(t.view(3)).toMatchObject({
+        actions: ["inspect"],
+        inspection: null,
+      });
+      const result = applyAction(t.state, "m3", command, t.clock);
+      if (!result.ok) throw Error(result.code);
+      t.state = result.state;
+      expect(t.view(3).self.card).toMatchObject({
+        inspections: [{ seat: 2, camp: "wolf" }],
+      });
+      if (mode === "local")
+        expect(t.view(3).nightStep).toEqual({ kind: "report", role: "seer" });
+      else expect(t.state.phase).toBe("witch");
+    },
+  );
+
+  test("旧快照中的空查验仍按当夜已锁定处理，不追加结果，次夜恢复", () => {
+    const t = new Table({ speechMode: "free" });
+    t.expire("night");
+    t.state.night.inspections[3] = null;
+    t.state = JSON.parse(JSON.stringify(t.state));
+    expect(t.view(3)).toMatchObject({ actions: [], inspection: null });
+    t.reject(3, { kind: "inspect", targetSeat: 1 });
+    t.expire("witch");
+    t.expire("discussion");
+    expect(t.state.nights[0].inspections).toEqual([]);
+    expect(t.view(3).self.card).toMatchObject({ inspections: [] });
+    t.expire("vote");
+    t.expire("dusk");
+    t.expire("night");
+    expect(t.view(3).actions).toEqual(["inspect"]);
+  });
+
+  test.each(["online", "local"] as const)(
+    "%s 双预言家查验独立，重连和重试不重复，另一人超时不产生结果",
+    (mode) => {
+      const t = new Table(
+        {
+          counts: { wolf: 1, seer: 2, witch: 1, villager: 2 },
+          speechMode: "free",
+        },
+        mode,
+      );
+      function enterInspection() {
+        t.expire("night");
+        if (mode === "local") for (let i = 0; i < 5; i++) t.expire("night");
+        expect(t.view(2).actions).toEqual(["inspect"]);
+        expect(t.view(3).actions).toEqual(["inspect"]);
+      }
+      enterInspection();
+      const others = [1, 3, 4, 5, 6];
+      const before = others.map((seat) => t.view(seat));
+      const { command, events } = t.act(2, { kind: "inspect", targetSeat: 1 });
+      expect(events).toEqual([]);
+      expect(others.map((seat) => t.view(seat))).toEqual(before);
+      const card = { role: "seer", inspections: [{ seat: 1, camp: "wolf" }] };
+      expect(t.view(2).self.card).toEqual(card);
+      expect(t.state.players[1].card).toEqual({
+        role: "seer",
+        inspections: [],
+      });
+      t.state = JSON.parse(JSON.stringify(t.state));
+      expect(t.view(2)).toMatchObject({
+        actions: [],
+        inspection: 1,
+        self: { card },
+      });
+      expect(t.view(3)).toMatchObject({
+        actions: ["inspect"],
+        inspection: null,
+        self: { card: { inspections: [] } },
+      });
+      expect(applyAction(t.state, "m2", command, t.clock)).toMatchObject({
+        ok: true,
+        duplicate: true,
+        events: [],
+      });
+      t.reject(2, { kind: "inspect", targetSeat: 1 });
+      t.expire(mode === "online" ? "witch" : "night");
+      t.reject(3, { kind: "inspect", targetSeat: 1 });
+      expect(t.view(2).self.card).toEqual(card);
+      expect(t.state.players[1].card).toEqual(card);
+      if (mode === "local") {
+        expect(t.view(2).nightStep).toEqual({ kind: "report", role: "seer" });
+        expect(t.view(2).inspection).toBe(1);
+        expect(t.view(3).inspection).toBeNull();
+      }
+      while (t.state.phase === "night" || t.state.phase === "witch") t.expire();
+      expect(t.state.nights[0].inspections).toEqual([
+        { seat: 2, targetSeat: 1, camp: "wolf" },
+      ]);
+      t.expire("vote");
+      t.expire("dusk");
+      enterInspection();
+      t.act(3, { kind: "inspect", targetSeat: 5 });
+      expect(t.view(3).self.card).toEqual({
+        role: "seer",
+        inspections: [{ seat: 5, camp: "good" }],
+      });
+      expect(t.view(2).self.card).toEqual(card);
+    },
+  );
+
   test.each([
     ["firstNight", true, false],
     ["always", true, true],
@@ -316,7 +473,10 @@ describe("夜间行动与结算", () => {
     (witchSelfSave, first, second) => {
       for (const day of [1, 2]) {
         const t = new Table({ witchSelfSave, speechMode: "free" });
-        if (day === 2) t.startVote();
+        if (day === 2) {
+          t.startVote();
+          t.expire("dusk");
+        }
         t.expire("night");
         t.act(1, { kind: "attack", targetSeat: 4 });
         t.expire("witch");
@@ -356,6 +516,7 @@ describe("夜间行动与结算", () => {
     });
     t.expire("discussion");
     t.expire("vote");
+    t.expire("dusk");
     t.expire("night");
     t.act(2, { kind: "attack", targetSeat: 6 });
     t.expire("witch");
@@ -363,6 +524,7 @@ describe("夜间行动与结算", () => {
     t.act(4, { kind: "save" });
     t.expire("discussion");
     t.expire("vote");
+    t.expire("dusk");
     t.expire("night");
     t.expire("witch");
     expect(t.view(4).actions).toEqual([]);
@@ -377,6 +539,7 @@ describe("夜间行动与结算", () => {
       t.expire("witch");
       t.expire("discussion");
       t.expire("vote");
+      t.expire("dusk");
       t.expire("night");
       t.reject(1, { kind: "attack", targetSeat }, "INVALID_TARGET");
       t.act(1, { kind: "attack", targetSeat: 6 });
@@ -398,6 +561,43 @@ describe("夜间行动与结算", () => {
 });
 
 describe("发言、放逐与 PK", () => {
+  test.each(["online", "local"] as const)(
+    "%s 放逐遗言结束后保留当天票型 20 秒，超时只进一次下一夜",
+    (mode) => {
+      const t = new Table({ speechMode: "free" }, mode);
+      t.expire("night");
+      while (t.state.phase === "night" || t.state.phase === "witch") t.expire();
+      t.expire("vote");
+      t.act(2, { kind: "vote", targetSeat: 1 });
+      t.expire("lastWords");
+      t.clock.now += 4000;
+      t.act(1, { kind: "endSpeech" });
+      const key = timerFor(t.state)!;
+      expect(key.deadlineAt).toBe(t.clock.now + 20000);
+      t.state = JSON.parse(JSON.stringify(t.state));
+      expect(t.view(2)).toMatchObject({ phase: "dusk", day: 1, actions: [] });
+      expect(t.view(2).history.at(-1)).toMatchObject({
+        type: "ballot",
+        exiled: 1,
+      });
+      expect(t.view(2).nightStep).toBeUndefined();
+      t.reject(2, { kind: "attack", targetSeat: 3 });
+      t.clock.now = key.deadlineAt - 1;
+      expect(advance(t.state, key, t.clock)).toEqual({
+        ok: false,
+        code: "NOT_DUE",
+      });
+      t.expire("night");
+      expect(t.state.day).toBe(2);
+      if (mode === "local")
+        expect(t.view(2).nightStep).toEqual({ kind: "sleep" });
+      else expect(t.view(2).actions).toContain("attack");
+      expect(advance(t.state, key, t.clock)).toEqual({
+        ok: false,
+        code: "STALE_PHASE",
+      });
+    },
+  );
   test("R11 插麦后恢复剩余 70 秒，一次延时后旧计时器失效", () => {
     const t = new Table({
       speechMode: "mixed",
@@ -471,7 +671,9 @@ describe("发言、放逐与 PK", () => {
       t.reject(3, { kind: "vote", targetSeat: 4 }, "INVALID_TARGET");
       t.act(3, { kind: "vote", targetSeat: outcome === "abstain" ? null : 1 });
       if (outcome === "tie") t.act(4, { kind: "vote", targetSeat: 2 });
-      const events = t.expire(outcome === "exile" ? "lastWords" : "night");
+      const events = t.expire(outcome === "exile" ? "lastWords" : "dusk");
+      if (outcome === "exile") t.expire("dusk");
+      expect(t.state.deadlineAt).toBe(t.clock.now + 20000);
       expect(events).toMatchObject([
         {
           type: "ballot",
@@ -489,13 +691,20 @@ describe("发言、放逐与 PK", () => {
     },
   );
 
-  test("全员同票进入 PK，发言后无人有票，直接进入第二夜", () => {
+  test("全员同票进入 PK，发言后无人有票，等待 20 秒再进入第二夜", () => {
     const t = new Table({ speechMode: "free" });
     t.startVote();
     for (let seat = 1; seat <= 6; seat++)
       t.act(seat, { kind: "vote", targetSeat: (seat % 6) + 1 });
     t.expire("pkSpeech");
     for (let seat = 1; seat <= 6; seat++) t.act(seat, { kind: "endSpeech" });
+    expect(t.state).toMatchObject({
+      phase: "dusk",
+      day: 1,
+      deadlineAt: t.clock.now + 20000,
+    });
+    expect(t.view(1).choices).toBeUndefined();
+    t.expire("night");
     expect(t.state).toMatchObject({ phase: "night", day: 2 });
     expect(t.state.history).toHaveLength(2);
   });
@@ -525,6 +734,27 @@ describe("发言、放逐与 PK", () => {
 });
 
 describe("胜负与复盘", () => {
+  test.each([4, 6])(
+    "六人默认局两狼对一神一民继续游戏，放逐最后的神或民（%i 号）后狼胜",
+    (targetSeat) => {
+      const t = new Table();
+      t.expire("night");
+      t.act(1, { kind: "attack", targetSeat: 3 });
+      t.expire("witch");
+      t.act(4, { kind: "poison", targetSeat: 5 });
+      t.expire("lastWords");
+      expect(t.view(1).alive).toEqual([1, 2, 4, 6]);
+      expect(t.state.outcome).toBeNull();
+      for (const seat of [3, 5, 1, 2, 4, 6]) t.act(seat, { kind: "endSpeech" });
+      t.act(1, { kind: "vote", targetSeat });
+      t.expire("result");
+      expect(t.state.outcome).toEqual({
+        winner: "wolves",
+        reason: "eliminateGroup",
+      });
+    },
+  );
+
   test.each(["parity", "eliminateGroup", "eliminateAll"] as const)(
     "同批死亡先判胜负，再决定是否遗言 %s",
     (victory) => {
@@ -570,6 +800,7 @@ describe("胜负与复盘", () => {
       t.act(2, { kind: "vote", targetSeat: targetSeat + 2 });
       if (targetSeat === 3) {
         t.expire("lastWords");
+        t.expire("dusk");
         t.expire("night");
       }
     }
@@ -627,7 +858,11 @@ describe("胜负与复盘", () => {
         t.expire("witch");
         t.expire("discussion");
         t.expire("vote");
-        t.expire(day === 3 && !death ? "result" : "night");
+        if (day === 3 && !death) t.expire("result");
+        else {
+          t.expire("dusk");
+          t.expire("night");
+        }
       }
       if (death)
         expect(t.state).toMatchObject({

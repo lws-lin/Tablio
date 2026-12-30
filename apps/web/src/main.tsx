@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { io, type Socket } from "socket.io-client";
 import {
@@ -15,6 +15,7 @@ import { Lobby, initialName } from "./Lobby";
 import { savedAvatar } from "./Avatar";
 import { RoomScreen } from "./RoomScreen";
 import { MatchScreen } from "./MatchScreen";
+import { useMatchBack } from "./useMatchBack";
 import { useRoomVoice } from "./OnlineVoice";
 import s from "./app.module.css";
 
@@ -68,8 +69,19 @@ function App() {
   const moving = useRef(false);
   const [pending, setPending] = useState(!!sessionStorage.getItem("token"));
   const [inviteError, setInviteError] = useState("");
+  useMatchBack(
+    room?.phase === "playing" && room.inviteId === route,
+    "room",
+    () => {
+      setRoute(destination());
+      setInviteError("");
+    },
+  );
   function navigate(inviteId = "") {
+    const returning = !inviteId && history.state?.tablioMatch;
     history.replaceState(null, "", inviteId ? "/r/" + inviteId : "/");
+    // In-app exits already chose the lobby. Consume the matching Back entry.
+    if (returning) history.back();
     setRoute(inviteId);
     setError("");
     setJoinError("");
@@ -245,15 +257,9 @@ function App() {
       navigate();
       setError(reason);
     });
-    function onPop() {
-      setRoute(destination());
-      setInviteError("");
-    }
-    window.addEventListener("popstate", onPop);
     socket.connect();
     return () => {
       document.removeEventListener("visibilitychange", resync);
-      window.removeEventListener("popstate", onPop);
       socket.removeAllListeners();
       socket.disconnect();
     };
@@ -417,4 +423,16 @@ function App() {
     />
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const Simulator =
+  import.meta.env.DEV && location.pathname === "/simulate"
+    ? lazy(() => import("./SimulationScreen"))
+    : null;
+createRoot(document.getElementById("root")!).render(
+  Simulator ? (
+    <Suspense fallback={<p>正在准备牌桌…</p>}>
+      <Simulator />
+    </Suspense>
+  ) : (
+    <App />
+  ),
+);

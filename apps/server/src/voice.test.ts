@@ -70,6 +70,7 @@ describe("线上语音权限", () => {
       "shot",
       "direction",
       "pkVote",
+      "dusk",
     ] as const)
       expect(seat(phase)).toBeUndefined();
   });

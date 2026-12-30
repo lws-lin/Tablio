@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 149" preserveAspectRatio="none">
+  <defs>
+    <path id="tree" d="M0 0-7 17h3l-7 13h5l-9 17h30L6 30h5L4 17h3Z"/>
+    <path id="star" d="M0-8Q1-1 7 0 1 1 0 8-1 1-7 0-1-1 0-8Z"/>
+  </defs>
+  <circle cx="60" cy="56" r="41" fill="#fff2aa" opacity=".16"/>
+  <circle cx="60" cy="56" r="35" fill="#ffe3a2"/>
+  <g fill="#fff2ac">
+    <use href="#star" x="16" y="22"/>
+    <use href="#star" x="101" y="36"/>
+    <use href="#star" transform="translate(86 15) scale(.65)"/>
+    <use href="#star" transform="translate(24 49) scale(.55)"/>
+    <circle cx="34" cy="17" r="1.6"/>
+    <circle cx="108" cy="19" r="1.6"/>
+    <circle cx="13" cy="42" r="1.4"/>
+    <circle cx="109" cy="51" r="1.4"/>
+  </g>
+  <path fill="#4a3c8c" d="M0 55 43 92 62 79 73 84 99 64 120 81V149H0Z"/>
+  <g fill="#2d215e">
+    <use href="#tree" transform="translate(25 66) scale(.68)"/>
+    <use href="#tree" transform="translate(94 69) scale(.6)"/>
+    <path d="M0 84 29 91 56 87 83 93 120 78V149H0Z"/>
+  </g>
+  <g fill="#1c1a4c">
+    <use href="#tree" x="9" y="51"/>
+    <use href="#tree" x="111" y="55"/>
+    <path d="M0 87Q60 104 120 87V149H0Z"/>
+  </g>
+  <path fill="#ffdf80" d="m60 125 4 5-4 5-4-5zM20 130l31-1v2zm80 0-31 1v-2z"/>
+</svg>

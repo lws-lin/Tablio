@@ -31,7 +31,7 @@
 .bar[data-game="true"] {
   border: 2px solid var(--ink);
   box-shadow: 0 3px var(--ink);
-  margin: -6px 0 15px;
+  margin: 0;
 }
 .bar button {
   font-size: 12px;

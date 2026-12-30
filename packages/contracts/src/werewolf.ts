@@ -57,6 +57,7 @@ export const boardSchema = z.strictObject({
   witchSelfSave: z
     .enum(["firstNight", "always", "never"])
     .default("firstNight"),
+  witchDoublePotion: z.boolean().default(true),
   guardAndSaveKills: z.boolean().default(true),
   nightSeconds: seconds.default(30),
   witchSeconds: seconds.default(20),
@@ -115,11 +116,14 @@ export const matchAction = z.discriminatedUnion("kind", [
     kind: z.literal("wolfChat"),
     text: z.string().trim().min(1).max(200),
   }),
-  z.strictObject({ kind: z.literal("inspect"), targetSeat: target.nullable() }),
+  z.strictObject({ kind: z.literal("inspect"), targetSeat: target }),
   z.strictObject({ kind: z.literal("protect"), targetSeat: target.nullable() }),
   z.strictObject({ kind: z.literal("save") }),
   z.strictObject({ kind: z.literal("poison"), targetSeat: target }),
+  // The antidote always covers the locked attack. Only the poison needs a target.
+  z.strictObject({ kind: z.literal("saveAndPoison"), targetSeat: target }),
   z.strictObject({ kind: z.literal("skipPotion") }),
+  z.strictObject({ kind: z.literal("finishPotion") }),
   z.strictObject({ kind: z.literal("endSpeech") }),
   z.strictObject({ kind: z.literal("extendSpeech") }),
   z.strictObject({ kind: z.literal("requestMic") }),
@@ -165,6 +169,7 @@ export type Phase =
   | "vote"
   | "pkSpeech"
   | "pkVote"
+  | "dusk"
   | "result";
 export type Outcome =
   | { winner: "good"; reason: "wolvesEliminated" }
@@ -175,7 +180,7 @@ export type Direction = Extract<Action, { kind: "direction" }>["direction"];
 export type WolfMessage = { seat: number; text: string };
 export type Potion = Extract<
   Action,
-  { kind: "save" | "poison" | "skipPotion" }
+  { kind: "save" | "poison" | "saveAndPoison" | "skipPotion" }
 >;
 export type PublicEvent =
   | { type: "dawn"; day: number; deaths: number[] }
@@ -256,6 +261,7 @@ export type PlayView = BaseView & {
   inspection?: number | null;
   attackTarget?: number | null;
   potion?: Potion;
+  potionFinished?: true;
   result?: { outcome: Outcome; nights: NightReport[] };
 };
 export type PlayerView = DealView | PlayView;

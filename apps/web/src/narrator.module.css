@@ -1,0 +1,194 @@
+.simulation {
+  margin-left: auto;
+  display: flex;
+  font-size: 13px;
+  min-height: 34px;
+  padding: 0 11px;
+  background: #ece6ff;
+  border: 0;
+  box-shadow: none;
+}
+.simulation svg {
+  width: 17px;
+}
+.dialog {
+  width: min(390px, 94vw);
+  max-width: none;
+  max-height: min(580px, 100dvh - 28px);
+  overflow: hidden;
+  padding: 0;
+  border: 3px solid var(--ink);
+  border-radius: 24px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 6px var(--ink);
+  box-sizing: border-box;
+  --pad: clamp(12px, 4vw, 18px);
+}
+.dialog::backdrop {
+  background: #0d1436ab;
+}
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.dialog header,
+.dialog footer,
+.rate,
+.rate div,
+.voices button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dialog header,
+.dialog footer {
+  padding: 14px var(--pad);
+  background: #eee9ff;
+}
+.dialog strong {
+  font-size: 18px;
+}
+.dialog small {
+  color: #615685;
+  font-weight: 650;
+  font-size: 12px;
+}
+.dialog header small,
+.dialog footer button:last-child {
+  margin-left: auto;
+}
+.rate {
+  margin: 15px var(--pad);
+}
+.rate div {
+  background: #e9e2ff;
+  padding: 3px;
+  border-radius: 30px;
+  gap: 0;
+  flex: 1;
+}
+.rate button {
+  flex: 1;
+  border: 0;
+  box-shadow: none;
+  padding: 0 2px;
+  min-height: 36px;
+  font-size: 14px;
+  background: transparent;
+}
+.rate [aria-pressed="true"] {
+  background: #5142ad;
+  color: white;
+  box-shadow: 0 2px var(--ink);
+}
+.music {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--pad) 13px;
+}
+.music button {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  box-shadow: none;
+  background: #ebe5ff;
+  font-size: 13px;
+}
+.music svg {
+  width: 15px;
+}
+.music [aria-pressed="true"] {
+  background: var(--gold);
+}
+.music [role="switch"] {
+  margin-left: auto;
+  gap: 7px;
+  padding: 0 6px 0 11px;
+  min-height: 30px;
+  background: #5142ad;
+  color: white;
+}
+.music [role="switch"]::after {
+  content: "";
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background: var(--gold);
+}
+.music [aria-checked="false"] {
+  flex-direction: row-reverse;
+  padding: 0 11px 0 6px;
+  color: var(--ink);
+  background: #d9d2ef;
+}
+.music [aria-checked="false"]::after {
+  background: white;
+}
+.dialog > b {
+  margin: 0 var(--pad) 8px;
+}
+.voices {
+  padding: 3px var(--pad) 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.voices button {
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 12px;
+  text-align: left;
+  background: #f2eeff;
+  border-color: transparent;
+  border-radius: 14px;
+  box-shadow: none;
+  justify-content: flex-start;
+}
+.voices button + button {
+  margin-top: 6px;
+}
+.voices [aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--gold);
+}
+.voices span,
+.voices small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.voices small {
+  margin-left: auto;
+  max-width: 58%;
+  color: #574d73;
+}
+.voices span,
+.voices svg {
+  flex-shrink: 0;
+}
+.voices span {
+  max-width: calc(100% - 66px);
+}
+.voices svg {
+  width: 17px;
+  stroke-width: 3px;
+}
+.dialog footer button:first-child {
+  background: #adf5d6;
+}
+@media (max-height: 460px) {
+  .dialog header,
+  .dialog footer {
+    padding-block: 7px 10px;
+  }
+  .rate {
+    margin-block: 6px;
+  }
+  .dialog > b {
+    margin-bottom: 2px;
+  }
+  .music {
+    padding-bottom: 4px;
+  }
+}

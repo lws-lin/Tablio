@@ -5,6 +5,7 @@ import { actionEnvelope } from "@tablio/contracts/werewolf";
 import {
   actionDigest,
   applyAction,
+  boardFromSnapshot,
   narrationEnded,
   viewFor,
 } from "@tablio/werewolf/engine";
@@ -339,6 +340,7 @@ export async function execute(
       return { reply: fail("INCOMPATIBLE_SNAPSHOT") };
     // Existing snapshots keep their current turn and adopt the room mode at next nightfall.
     game.snapshot.mode ??= room.mode;
+    game.snapshot.board = boardFromSnapshot(game.snapshot.board);
     const roster = await getRoster(tx, room);
     const f = { room, game, roster };
     const historyLength = game.snapshot.history.length;

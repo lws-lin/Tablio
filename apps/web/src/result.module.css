@@ -1,0 +1,107 @@
+.result {
+  --sky: #167965;
+  --base: #123e47;
+  --accent: #aeffda;
+  box-sizing: border-box;
+  width: min(340px, 91vw);
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 15px 14px 25px;
+  color: var(--paper);
+  border: 3px solid var(--ink);
+  border-radius: 25px;
+  box-shadow:
+    0 7px var(--ink),
+    inset 0 0 0 3px #ffdf84;
+  background:
+    radial-gradient(#ffffff0e 1px, transparent 1.5px) 0 0/12px 12px,
+    radial-gradient(ellipse at 50% 10%, var(--sky), var(--base) 78%);
+  text-align: center;
+  overscroll-behavior: contain;
+}
+.result[data-winner="wolves"] {
+  --sky: #773f88;
+  --base: #2c205d;
+  --accent: #ffc0ad;
+}
+.result[data-winner="draw"] {
+  --sky: #505cb1;
+  --base: #202759;
+  --accent: #ddd9ff;
+}
+.result::backdrop {
+  background: #090f33bf;
+}
+.emblem {
+  display: grid;
+  place-items: center;
+  height: clamp(90px, 21dvh, 143px);
+  background: url("./table-stars.svg") center / contain no-repeat;
+  color: var(--ink);
+}
+.emblem svg {
+  width: clamp(62px, 14dvh, 94px);
+  filter: drop-shadow(0 3px var(--ink));
+}
+.result small {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.result h2 {
+  font-size: clamp(27px, 8vw, 33px);
+  color: #ffe784;
+  font-weight: 950;
+  text-shadow: 0 4px var(--ink);
+  margin: 2px 0 8px;
+}
+.result p {
+  font-size: 15px;
+  margin: 0;
+  text-wrap: balance;
+}
+.result p[role="status"] {
+  margin-top: 7px;
+  color: var(--accent);
+  font-size: 13px;
+}
+.result form {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 21px;
+}
+.result button {
+  min-height: 44px;
+  padding-inline: 20px;
+  font-size: 15px;
+}
+.result button[type="button"] {
+  background: var(--accent);
+  width: 44px;
+  padding: 0;
+}
+@media (max-height: 420px) {
+  .result {
+    padding-block: 10px 16px;
+  }
+  .emblem {
+    height: 78px;
+  }
+  .result form {
+    margin-top: 10px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .result[open] {
+    animation: rise 210ms ease-out;
+  }
+  @keyframes rise {
+    from {
+      transform: scale(0.93) translateY(14px);
+      opacity: 0.6;
+    }
+  }
+}

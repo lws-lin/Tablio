@@ -77,6 +77,8 @@ test("9 人局 · 手动开启警选，首夜遇袭的猎人当选，开枪后�
   t.act(2, { kind: "vote", targetSeat: 3 });
   expect(t.expire("lastWords")).toMatchObject([{ type: "ballot", exiled: 2 }]);
   speeches(t, 2);
+  expect(t.state.phase).toBe("dusk");
+  t.expire("night");
   t.act(3, { kind: "attack", targetSeat: 7 });
   t.expire("witch");
   t.act(5, { kind: "poison", targetSeat: 3 });
@@ -216,6 +218,8 @@ describe("R08 上警和退水", () => {
       { type: "badge", day: 1, seat: 2, targetSeat: null },
     ]);
     expect(t.state.sheriff).toBeNull();
+    t.expire("dusk");
+    expect(t.state.deadlineAt).toBe(t.clock.now + 20000);
   });
   test("R17 狼人警长自爆直接撕徽，不留遗言", () => {
     const t = setup();

@@ -1,12 +1,12 @@
 # 05-D · 狼人杀回归与发布验收
 
-依据[规则 V1.0](game-rules.md)与[引擎设计](engine-design.md)。以下为 2026-12-29 的本地验证结果。浏览器测试分两组执行，均包含大厅用例。
+依据[规则 V1.0](game-rules.md)与[引擎设计](engine-design.md)。以下为 2026-12-30 的本地验证结果。浏览器测试分两组执行，均包含大厅用例。
 
 | 检查 | 本轮结果 | 覆盖范围 |
 | --- | --- | --- |
 | `pnpm typecheck` | 通过 | 工作区 TypeScript 类型 |
-| `pnpm test` | 164 项通过 | 118 项狼人杀引擎、6 项体验房服务、21 项持久化、8 项正式房连接、3 项播报文本、8 项语音权限与转发 |
-| Playwright 体验房 | 7 项通过 | [大厅](../../apps/web/e2e/lobby.e2e.ts)、[邀请与管理](../../apps/web/e2e/rooms.e2e.ts)、[换机](../../apps/web/e2e/recovery.e2e.ts) |
+| `pnpm test` | 244 项通过 | 150 项狼人杀引擎、41 项单人模拟、6 项体验房服务、25 项持久化、8 项正式房连接、6 项播报文本、音色与语速、8 项语音权限与转发 |
+| Playwright 体验房与模拟 | 24 项通过 | [大厅](../../apps/web/e2e/lobby.e2e.ts)、[邀请与管理](../../apps/web/e2e/rooms.e2e.ts)、[换机](../../apps/web/e2e/recovery.e2e.ts)、[音色、语速、字幕回退与天亮播报](../../apps/web/e2e/narration.e2e.ts)、[单人模拟、警选标记、浏览器后退与结算](../../apps/web/e2e/simulation.e2e.ts) |
 | Playwright 正式房 | 16 项通过 | 大厅、[线上语音](../../apps/web/e2e/voice.e2e.ts)、[板子配置、换机、中止与再开局](../../apps/web/e2e/formal.e2e.ts)、[线下语音主持与六人对局](../../apps/web/e2e/table.e2e.ts)、[12 人警选与复盘](../../apps/web/e2e/twelve.e2e.ts)、[18 人满员布局](../../apps/web/e2e/crowd.e2e.ts) |
 
 按[数据库验收说明](persistence.md#数据库验收)创建独立测试库并导出 `TEST_DATABASE_URL`。安装本机 Chrome 后在项目根目录依次执行。
@@ -17,6 +17,61 @@ pnpm test
 pnpm --filter @tablio/web exec playwright test
 TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test
 ```
+
+## 牌桌布局与身份弹窗
+
+正式房和模拟局共用[座位检查](../../apps/web/e2e/match.ts)。座号从左列排到右列，奇数局左侧多一席。两列均在视口内，座位不重叠，整页不滚动。窄屏多人局优先显示座号。只有中间的「对局详情」可滚动，复盘沿用同一布局。书本图标「本局规则」打开只读的角色、规则和计时面板。
+
+- 大厅检查规则按钮的点按高亮为透明色。进入[九人模拟局](screenshots/simulation/deal-nine.png)或[六人正式房](screenshots/simulation/table-deal.png)后，座位和牌背共用同一张桌布。对局详情及其外层不再另画圆角边框。开局提示默认折叠，确认后换机、刷新和暂时离席再返回，均应继续等待其他玩家确认。
+- 模拟局在十二人[手机](screenshots/simulation/table-12-mobile.png)与[桌面](screenshots/simulation/table-12-desktop.png)布局选座后打开[身份弹窗](screenshots/simulation/identity-12.png)，核对座位坐标。按 Esc 或点遮罩保留原目标，不触发下方座位。页面失焦后自动收起并清空未提交的选座。九人局另测滚轮能在中间读完复盘，座位保持原位。
+- 正式房验证[线上五人发牌](screenshots/simulation/table-online.png)时翻牌不移动座位，[十二人警选后投票](screenshots/simulation/table-12-vote.png)和复盘时两侧各有六席。手机竖屏检查牌桌贴合视口左右两侧。十八人房在[投票](screenshots/simulation/table-vote.png)时选中最后一席，展开[复盘](screenshots/simulation/table-replay.png)票型后，在 320 × 568 视口用 End 键滚到最后一票，核对两列位置不变且「再来一局」仍可见。
+
+### 上警标记、奇数席与浏览器后退
+
+- [十一人线上模拟](screenshots/simulation/election-11.png)检查上警、改选不上警、再次上警和退水。两列头像从第一行对齐，右下角空一席。举手标记和麦克风可同时显示，座位位置不变。另用 5～17 人全部奇数局（含[十七人窄屏](screenshots/simulation/election-17.png)）及 18 人局检查 11 种手机、横屏和桌面尺寸。
+- 十二人正式局在[报名期间](screenshots/simulation/election-self.png)仅本人可见自己的举手。名单公布后全桌看到[三人举手](screenshots/simulation/election-campaign.png)，[退水后](screenshots/simulation/election-withdraw.png)该玩家举手变灰，保留至投票结束。[选出警长](screenshots/simulation/election-dawn.png)后所有举手标记消失。
+- 六人正式局换机刷新后按浏览器后退，确认回大厅，重新进房保留身份确认状态。十二人局竞选发言时取消后退，核对房间地址、阶段和候选人。十七人模拟局先取消，再确认后退回大厅，继续后退时不重复拦截。
+
+### 记录和票型
+
+- [九人模拟](screenshots/simulation/history-days.png)核对每个日期只出现一次。日期可独立收起和展开，同一天新增开枪事件时保留收起状态。展开第一天的[投票分组](screenshots/simulation/history-votes.png)，核对各组投票人和人数，收起第二天不影响第一天的票型。
+- [十二人正式房](screenshots/simulation/table-groups.png)核对两名玩家各获五人支持，警长的半票加权决定放逐结果。复盘默认按时间正序展开，折叠某一天不影响其他日期和夜报。末轮六人投向同一人，一人弃票。十八人局全员弃票时，十八个座号合并在同一组。
+
+### 线下夜幕与播报设置
+
+- 六人正式房在同一时刻对比[狼人](screenshots/local-six/night-active.png)和[非狼玩家](screenshots/local-six/night-rest.png)，核对每个夜间行动阶段和查验结果的可见范围。单人模拟从[平民视角](screenshots/simulation/night-rest.png)切换至预言家和女巫再切回，检查没有残留操作、座位、弹窗或结果。
+- 房主从[建房卡片](screenshots/local-six/host-setup.png)打开[播报设置](screenshots/simulation/narration.png)，测试在 320 像素宽的手机上试听，建房后沿用本机偏好。浏览器测试模拟列表延迟加载、试听、刷新后恢复偏好与不支持语音时的字幕。正式房测试检查修改语速不重复播报，其他设备不能更改播报设置。
+- 浏览器实际解码并检查循环音源。线下只有指定设备播放，线上六个会话分别验证[个人开关](screenshots/online-voice/night-music.png)彼此独立。进入女巫阶段时音乐继续，天亮后停止。另测试听、刷新、静音、模拟暂停与倍速。
+- [原速模拟](../../apps/web/e2e/narration.e2e.ts)延迟触发播报结束回调，在机器人结束遗言或手动切换发言位时，检查死讯与平安夜仍可读完，只跟读当前提示。六人正式房同样延迟双人死讯，跳过已结束的第一段遗言提示。十二人正式房核对首夜警选后和次夜猎人开枪前的出局名单，每晚只读一次。
+
+### 结算弹窗与播报
+
+- [五人线上正式房](screenshots/simulation/outcome-online.png)中每台设备各收到一次结果播报。房主重播时，其他四人不重复播放。查看复盘后可再开一局。中止投票通过时不弹胜负卡。
+- [六人同桌](screenshots/simulation/outcome-good.png)所有玩家都能看到结果，只有指定的 2 号设备播报并提供重播。最后一条公开事件和胜负合并播报。[十二人警选局](screenshots/simulation/outcome-twelve.png)检查好人获胜，[十八人平局](screenshots/simulation/outcome-draw.png)检查非播报设备在 320 × 568 下能直接查看复盘。
+- 九人线上模拟检查狼人获胜的[手机](screenshots/simulation/outcome-wolves.png)和[桌面](screenshots/simulation/outcome-desktop.png)弹窗。进入复盘后切换座位不会重复弹出或播报。五人线下模拟在倍速托管结束时只播报一次结果。
+- [文本测试](../../apps/web/src/narration.test.ts)核对六种结束原因。浏览器测试记录语音合成调用，另用模拟局验证静音、无语音合成支持、播报失败后重试和后台返回。手机实际发音、音量和系统静音行为仍需真机验收。
+
+<a id="simulation"></a>
+
+## 05-D1 单人模拟
+
+[使用方法](../../README.md#simulation) · [六人开局](screenshots/simulation/setup.png) · [手动查验](screenshots/simulation/action.png) · [全场操作记录](screenshots/simulation/overview.png) · [复盘](screenshots/simulation/result.png) · [18 席窄屏](screenshots/simulation/overview-18.png) · [18 席桌面](screenshots/simulation/desktop-18.png)
+
+在项目根目录分别运行以下命令，两组都不需要 PostgreSQL。
+
+```sh
+pnpm exec vitest run packages/games/werewolf/src/simulation.test.ts
+pnpm --filter @tablio/web exec playwright test simulation.e2e.ts
+```
+
+- [模拟器测试](../../packages/games/werewolf/src/simulation.test.ts)以固定随机序列跑完 5～18 人共 28 组线上和线下预设，另测指定身份、切换与视图隔离、暂停单步、原速口令回执、自定义特殊角色及托管后保留手动选择。
+- [九人局固定牌序](../../packages/games/werewolf/src/nine-seat.fixture.ts)复现原单药房，手动关闭「女巫同夜可用两瓶药」，狼人依次袭击 2、3、1 号。1 号预言家首夜以原速进入夜间行动，身份收起时[直接选座](screenshots/simulation/seer-choice.png)，[确认查验 3 号](screenshots/simulation/seer-confirm.png)后立即弹出[好人阵营](screenshots/simulation/seer-result-3.png)。[第二夜](screenshots/simulation/seer-night-2.png)从上帝视角返回查 5 号，[第三夜](screenshots/simulation/seer-night-3.png)在 320 像素窄屏和 60 倍速下查 8 号，关闭[狼人阵营弹窗](screenshots/simulation/seer-result-8.png)后才继续计时。[复盘](screenshots/simulation/seer-replay.png)应保留三次查验。线上与线下另测连点单步、倍速等待和原速超时。超时后对局继续，本夜不新增查验记录。
+- 正式房测试验证提交后立即私发查验结果。重复请求和服务重启均不能增加当晚的查验次数。引擎另测多名预言家的结果各自独立，线下播报测试核对公共口令不包含目标和阵营。
+- 身份卡收起时，[狼人](screenshots/simulation/wolf-action.png)能选人、发消息和袭击，切换身份卡保留选座及狼聊草稿。[女巫](screenshots/simulation/witch-action.png)可直接查看遇袭目标并用药。[线下守卫](screenshots/simulation/guard-18.png)能独立进入和收起行动，提交后立即进入闭眼口令。白天另测骑士决斗、狼人自爆、白狼王不能带走队友。
+- 另开九人局，核对[规则页](screenshots/simulation/witch-rule.png)中「女巫同夜可用两瓶药」默认开启，7 号女巫[救 2 号并毒 4 号](screenshots/simulation/witch-double.png)。验证先救后毒、先毒后救、改选、单独取消、清空及同人救毒提示。复盘仅显示最后的选择。十八人局在[窄屏](screenshots/simulation/witch-18-320.png)和[桌面](screenshots/simulation/witch-18-1280.png)验证选药前后座位保持原位，页面失去焦点时隐藏私密选择。
+- [用药规则测试](../../packages/games/werewolf/src/witch.test.ts)覆盖线上和线下、自救限制、空刀、同守同救、多女巫和次夜药品余量。正式房验证房主手动关闭后好友看到单药规则，恢复默认后重新允许双药。重启后保留原设置和用药选择，缺少开关的旧存档按单药恢复，重发旧请求不会覆盖改选。
+- [浏览器测试](../../apps/web/e2e/simulation.e2e.ts)从大厅进入六人局，手动查验、切换视角、托管到复盘再开一局。线下切到 18 席，模拟语音合成，检查守卫口令、静音保留、320 和 1280 像素布局，验证能接管 18 号，且直达模拟页时没有房间请求或会话写入。临时截图输出到 `apps/web/test-results/simulation/`。
+- 发布检查确认构建产物不包含 `/simulate` 入口、上帝视角或模拟引擎。真实语音、断线恢复、持久化、网络延迟仍由多人测试和真机验收覆盖。
 
 ## 线上房间语音
 
@@ -31,11 +86,11 @@ TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test
 
 ## 12 人线下标准局与预女猎守
 
-使用独立测试库运行 `TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test twelve.e2e.ts`。临时截图与语音记录保存在 `apps/web/test-results/twelve/`。项目保留了[一次标准局的 16 张截图和口令](screenshots/twelve-player/README.md)。
+使用独立测试库运行 `TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test twelve.e2e.ts`。临时截图与语音记录保存在 `apps/web/test-results/twelve/`。[早期标准局的 16 张截图和口令](screenshots/twelve-player/README.md)保留为流程样例。
 
-- 12 个手机尺寸的 Chrome 会话独立加入。只调整计时，验证警选默认开启、每排 6 个座位、四狼共同袭击、预言家私下查验和女巫用毒。
+- 12 个手机尺寸的 Chrome 会话独立加入。只调整计时，验证警选默认开启、准备房每排 6 个座位、对局左右各 6 席、四狼共同袭击、预言家私下查验和女巫用毒。
 - 3 人上警，其中 1 人退水。其余 9 人投票，警长当选后才公布首夜死讯。两轮白天均由警长选择方向并最后发言。
-- 首轮放逐中，两个目标各收到 5 张票。包含警长一票的一方按 5.5 票计，直接放逐目标。次夜验证猎人开枪、次日不重复警选、最终复盘和再开局。
+- 首轮放逐中，两个目标各收到 5 张票。包含警长一票的一方按 5.5 票计，直接放逐目标。遗言之后，[十二人正式房](screenshots/twelve-player/dusk.png)等待 20 秒，回看当天票型。[九人模拟](screenshots/simulation/dusk.png)可单步进入下一夜。数据库测试核对倒计时经过 7 秒暂停，重启后保留 13 秒。次夜验证猎人开枪、次日不重复警选、最终复盘和再开局。
 - [预女猎守引擎测试](../../packages/games/werewolf/src/localNight.test.ts)另测守卫先行动，保护 12 号免于袭击。12 号单独上警直接当选，随后公布平安夜。
 
 ## 18 人满员边界
@@ -55,9 +110,9 @@ TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test table.e2e.ts
 ```
 
 1. 脚本通过独立的测试服务和 PostgreSQL 测试库启动六个会话。房主指定 2 号播报，设置狼队与预言家各 12 秒、女巫 8 秒、投票 7 秒。全员准备后由服务端随机发牌。
-2. 脚本分别读取每位玩家自己的身份，按实际牌序操作。双狼选中同一名平民，预言家查验一狼，女巫毒另一狼。天亮后发遗言、轮流发言并投票放逐最后一狼。核对复盘，再回到准备房。
+2. 脚本分别读取每位玩家自己的身份，按实际牌序操作。双狼选中同一名平民，预言家查验一狼。保留默认双药规则，女巫先救平民、毒另一狼，再撤回解药并点「完成」，立即进入闭眼口令，只有毒药生效。天亮后发遗言、轮流发言并投票放逐最后一狼。核对复盘，再回到准备房。
 3. 浏览器记录语音合成调用。测试先挂起狼人睁眼口令，核对 320 和 1280 像素宽度下的遮罩，释放回调后验证完整的行动倒计时。只有指定设备播报。标准六人局整夜有九条口令。脚本还在狼队行动时暂停一次，额外校验暂停和恢复的两条口令，并验证恢复后私聊仍在。狼聊、查验结果、刀口和用药选择不进入语音。[文本测试](../../apps/web/src/narration.test.ts)另查警选死讯、平票和开枪隐私。
-4. `apps/web/test-results/six-player/` 下生成 22 张 PNG 和 `round.json`。后续 Playwright 运行会清理临时目录。[项目图集](screenshots/local-six/README.md)保留一次完整对局。每次发牌和发言顺序可能不同，更新图集时应将截图与两份图注一并核对。
+4. `apps/web/test-results/six-player/` 下生成 22 张 PNG 和 `round.json`。后续 Playwright 运行会清理临时目录。[六人图集](screenshots/local-six/README.md)保留早期完整对局作为流程样例。每次发牌和发言顺序可能不同，更新图集时应将截图与两份图注一并核对。
 
 本机 Chrome 已单独通过中文语音合成的静音检查。六人脚本不会实际外放。真实手机音量、后台恢复、扫码和异地网络仍按[05-D 计划](../development-plan.md#acceptance)验收。
 
@@ -83,28 +138,34 @@ TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test table.e2e.ts
 
 ## 六人引擎用例 · 固定牌序
 
-[引擎脚本](../../packages/games/werewolf/src/flow.test.ts)固定 1、2 号狼人，3 号预言家，4 号女巫，5、6 号平民。人数判定，无警长，关闭上帝视角和狼聊复盘。下表描述固定牌序的验收目标。浏览器图集使用单独的随机牌局。
+[引擎脚本](../../packages/games/werewolf/src/flow.test.ts)固定 1、2 号狼人，3 号预言家，4 号女巫，5、6 号平民。默认屠边，无警长，关闭上帝视角和狼聊复盘。下表描述固定牌序的验收目标。浏览器图集使用单独的随机牌局。
 
 | 步骤 | 操作 | 可观察结果 |
 | --- | --- | --- |
 | 1 | 六人准备，房主两次点击开始 | 只创建一个 matchId，各自看到本人身份，只有 1、2 彼此互认 |
 | 1a | 全员在 30 秒内确认看牌，另测仍有人未确认 | 前者立即入夜，后者发牌满 30 秒自动入夜。旧看牌计时任务不能推进第一夜 |
-| 2 | 首夜双狼袭击 5，3 查验 1 | 第一段结束后 4 看见刀口 5，3 获知 1 属狼人阵营，5 无刀口信息 |
+| 2 | 首夜双狼袭击 5，3 查验 1 | 3 确认后立即获知 1 属狼人阵营，其他玩家看不到查验结果。第一段结束后 4 看见刀口 5，5 无刀口信息 |
 | 3 | 4 救 5，重发相同请求，推进到天亮 | 只扣一瓶解药，平安夜，没有人获得女巫用药详情 |
 | 4 | 顺序发言后，1、2 投 3，3、4、5、6 投 1 | 截止前各自只见本人选择，截止后 1 得 4 票被放逐，发遗言。剩 1 狼 4 好人 |
 | 5 | 第二夜 2 袭击 6，4 毒 2 | 4 已无解药，看不到刀口；天亮按 2、6 公布，死因不公开。狼全灭，好人胜 |
 | 6 | 查看复盘，再来一局 | 复盘有死因和票型，无狼聊。准备清空，座位保留。下一局药品恢复，旧局请求被拒绝 |
 
+## 夜间提前结束
+
+[引擎测试](../../packages/games/werewolf/src/nightCompletion.test.ts)逐一验证最后提交的是狼人、守卫、预言家或女巫，并覆盖空刀、空守、多人同角色、无人能行动、重复请求和旧计时任务。线上五人局由预言家最后提交直接进入白天，九人局转入女巫，均须保留这次的查验弹窗。线下仍依次播报确认结果和闭眼口令。女巫用药后不点「完成」时等到超时，双女巫跨重启测试验证已确认者不能再改，另一人仍可操作。
+
 ## 规则与边界
 
 | 编号 | 输入或故障 | 必须满足 |
 | --- | --- | --- |
-| R01 | 5～18 人各套预设，另测 4、19 人和错误总数 | 合法板子人数相符。9 人起默认屠边，10 人起默认开启警选且只在首日上警。非法人数与总数不能开局 |
+| R01 | 5～18 人各套预设，另测 4、19 人和错误总数 | 合法板子人数相符。所有预设均默认屠边，10 人起默认开启警选且只在首日上警。非法人数与总数不能开局 |
+| R01a | 六人默认局剩两狼、一神、一民 | 继续对局。放逐最后一名神职或最后一名平民后，狼人以屠边获胜 |
+| R01b | 六人房改为人数判定，随后恢复默认 | 好友同步看到人数判定，恢复默认后双方看到屠边。旧房间和进行中的对局重启后仍保留原胜负条件 |
 | R02 | 自定义重复神职、双特殊狼、无民屠边、初始狼好相等 | 允许合法组合，无民改屠城并提示。人数模式拒绝开局，其他模式按规则提示 |
 | R03 | 配置改动后重放旧准备命令，缩容将移除已占座位 | 旧确认无效，不能挤掉玩家 |
 | R04 | 狼票为空刀、5 号、超时；全部超时；2、2、1 票 | 前者只从空刀与 5 号抽选，全部超时空刀，末例最低票永不入选 |
-| R05 | 关闭自刀后选自己、选狼队友；预言家连续查同一目标 | 禁止自刀、允许选队友。查验成功且只见阵营 |
-| R06 | 同一守卫连守与隔夜守；两守两救；女巫同夜双药 | 连守拒绝，空守后可再守。守护去重，分别扣药，同守同救按配置结算。每名女巫当晚最多消耗一瓶 |
+| R05 | 关闭自刀后选自己、选狼队友、改刀 | 禁止自刀，允许选队友和在阶段结束前改刀 |
+| R06 | 同一守卫连守与隔夜守、两守两救 | 连守拒绝，空守后可再守。守护去重，分别扣药，同守同救按配置结算 |
 | R07 | 女巫首夜与次夜自救，三种开关，尝试毒自己或已出局者，同夜猎人中刀中毒 | 自救符合开关，毒药只能选其他存活玩家。毒杀禁止开枪，即使有守护也不免毒 |
 | R08 | 警选无人、全员、一人、全退、退剩一人及全弃 | 依次无警长、无警长、直接当选、无警长、直接当选、无警长。退水者不得投票 |
 | R09 | 首夜遇袭者上警当选后公布死讯；竞选期间两次自爆 | 不提前泄露死讯。新警长死亡需处理警徽。首爆先结算，次日按游标续选；二爆取消竞选 |
@@ -116,6 +177,10 @@ TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test table.e2e.ts
 | R15 | 最后狼王开枪带走最后神职，平民尚存 | 屠边平局，屠城好人胜。不得提前结束；已终局跳过移交与遗言 |
 | R16 | 连续三个完整昼夜无死亡；第三轮中途出现死亡 | 前者默认平局，后者清零。单独平安夜或白痴翻牌不能误计一整轮 |
 | R17 | 狼人警长自爆、普通警长被放逐、枪击死亡、首夜死亡 | 分别核对自动撕徽、可移交、枪击遗言开关和首夜遗言资格 |
+| R18 | 预言家提交空目标、本人或已出局玩家，再提交合法目标，尝试改选及次夜复查 | 仅接受另一名存活玩家。无效请求不占次数，每晚只能确认一次。确认后立即弹出仅本人可见的阵营结果，身份中可回看。次夜双方仍存活时可复查 |
+| R19 | 模拟局手动查验，分别测试单步、倍速和原速超时 | 单步和倍速都不能跳过待查验阶段，倍速还会等待关闭结果弹窗。原速超时后跳过本夜查验，系统不代选，游戏继续。线下保留报告阶段与公共口令，目标和阵营不进入公共提示 |
+| R20 | 女巫先救后毒、先毒后救，再分别取消、改选或点「不用药」 | 默认可同时选择，单独取消一瓶保留另一瓶。关闭「女巫同夜可用两瓶药」后只保留最后选的一瓶。「不用药」清空两种选择，结算前不扣药 |
+| R21 | 保留默认双药规则，让同一名女巫救人和用毒，分别选择相同或不同目标 | 仅两瓶药都可用时允许。自救与同守同救规则照常生效，不能自毒。救毒同人仍中毒出局。两瓶药各扣一次，复盘显示两项操作 |
 
 ## 系统与隐私
 
@@ -131,6 +196,8 @@ TABLIO_TEST_FORMAL=1 pnpm --filter @tablio/web exec playwright test table.e2e.ts
 | S08 | 全员离线第 29 分钟有人恢复；另一局全员连续离线 30 分钟 | 前者撤销旧关闭任务，后者异常中止并关闭 |
 | S09 | 开局后房主尝试踢人、改规则、重置、直接解散 | 服务端全部拒绝。玩家主动退出不删除座位，不触发等待页重置 |
 | S10 | 手机后台恢复、同一房间连续两局、新玩家尝试读取旧复盘 | 恢复收到本人最新视图。旧身份和聊天不串局，局外人无访问权 |
+| S11 | 正式局和模拟局在选座、狼聊、查验或用药时展开、收起身份卡 | 行动无需翻牌，切换身份卡保留已选目标和进行中的操作。线下夜幕只向当事人显示本组操作，白天通过「我的行动」查看私密技能 |
+| S12 | 对照[开局翻牌](screenshots/simulation/identity-deal.png)、[局中查看](screenshots/simulation/identity-12.png)和[窄屏狼队](screenshots/simulation/identity-wolf.png) | 发牌与局中查看共用原生模态弹窗。320 像素宽度下角色名完整、队友按身份分组，页面不横向滚动。收起后移除卡面和私人记录 |
 
 ## 自动化不变量
 

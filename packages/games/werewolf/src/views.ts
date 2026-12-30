@@ -4,7 +4,8 @@ import {
   type PlayView,
 } from "@tablio/contracts/werewolf";
 import { actionsFor } from "./actions";
-import { ballots } from "./night";
+import { boardFromSnapshot } from "./boards";
+import { ballots, inspectionResult } from "./night";
 import { speaker, type MatchState } from "./state";
 
 // Resolve viewerId from the authenticated session, never from a player command.
@@ -24,7 +25,7 @@ export function viewFor(s: MatchState, viewerId: string): PlayerView | null {
     rulesVersion: s.rulesVersion,
     phaseId: s.phaseId,
     deadlineAt: s.deadlineAt,
-    board: s.board,
+    board: boardFromSnapshot(s.board),
     actions: actionsFor(s, me),
     players: s.players.map(({ memberId, seat, name }) => ({
       memberId,
@@ -81,17 +82,26 @@ export function viewFor(s: MatchState, viewerId: string): PlayerView | null {
   if (s.phase === "night" && me.alive) {
     if (view.actions.includes("wolfChat"))
       view.wolfTeam = { votes: ballots(s.night.attacks), chat: s.night.chat };
-    if (
-      view.actions.includes("inspect") ||
-      (s.night.step?.kind === "report" && me.card.role === "seer")
-    )
-      view.inspection = s.night.inspections[me.seat] ?? null;
+    const step = s.night.step;
+    const inspecting = !step || (step.kind === "act" && step.role === "seer");
+    if (me.card.role === "seer" && (inspecting || step?.kind === "report")) {
+      const target = s.night.inspections[me.seat] ?? null;
+      view.inspection = target;
+      // Before lockNight, project the confirmed result only onto this copy.
+      // The local report step already reads the committed history.
+      if (inspecting && target !== null)
+        view.self.card = {
+          ...me.card,
+          inspections: [...me.card.inspections, inspectionResult(s, target)],
+        };
+    }
     if (view.actions.includes("protect"))
       view.protection = s.night.protections[me.seat] ?? null;
   }
   if (s.phase === "witch" && me.alive && me.card.role === "witch") {
     if (me.card.antidote) view.attackTarget = s.night.targetSeat;
     if (s.night.potions[me.seat]) view.potion = s.night.potions[me.seat];
+    if (s.night.finishedPotions?.includes(me.seat)) view.potionFinished = true;
   }
   return structuredClone(view);
 }

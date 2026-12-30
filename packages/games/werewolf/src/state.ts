@@ -26,9 +26,11 @@ export type Night = {
   narrated?: boolean;
   protections: Record<number, number | null>;
   attacks: Record<number, number | null>;
-  inspections: Record<number, number>;
+  // Only legacy snapshots can contain a locked null inspection.
+  inspections: Record<number, number | null>;
   targetSeat: number | null;
   potions: Record<number, Potion>;
+  finishedPotions?: number[];
   chat: WolfMessage[];
 };
 export function emptyNight(): Night {
@@ -61,7 +63,7 @@ export type Election = {
 // A resolution can pause for multiple shooters, the badge and last words.
 // Store data rather than callbacks so snapshots can resume at any of those steps.
 export type Continuation =
-  | { kind: "discussion" | "nextNight" | "resumeElection" }
+  | { kind: "discussion" | "dusk" | "nextNight" | "resumeElection" }
   | {
       kind: "resumeDay";
       phase: "speech" | "discussion";

@@ -6,7 +6,11 @@ import {
   type Credentials,
 } from "./credentials";
 import { validateBoard } from "@tablio/werewolf";
-import { createMatch, versions } from "@tablio/werewolf/engine";
+import {
+  boardFromSnapshot,
+  createMatch,
+  versions,
+} from "@tablio/werewolf/engine";
 import type { Database, Tx } from "./database";
 import { rooms, members, matches, matchEvents, type RoomRow } from "./schema";
 import { wakeup, type Clock } from "./clocks";
@@ -176,7 +180,7 @@ export async function lobbyCommand(
     name,
   }));
   const start = createMatch(
-    { board: room.config, players, mode: room.mode },
+    { board: boardFromSnapshot(room.config), players, mode: room.mode },
     { now, randomBelow: clock.randomBelow, newMatchId: clock.newMatchId },
   );
   if (!start.ok) return { reply: fail(start.code) };

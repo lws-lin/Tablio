@@ -1,0 +1,217 @@
+.card {
+  box-sizing: border-box;
+  width: 126px;
+  aspect-ratio: 126 / 155;
+  border: 3px solid #24194e;
+  border-radius: 15px;
+  box-shadow:
+    0 4px var(--ink),
+    inset 0 0 0 3px #fce799;
+  color: #ffeb99;
+  background:
+    var(--scene, none) center / 100% 100% no-repeat,
+    radial-gradient(#ffffff19 1px, transparent 1.5px) 0 0/9px 9px,
+    linear-gradient(150deg, #5c4dcc, #2a1d67);
+  transform: rotate(-4deg);
+}
+button.card {
+  flex-direction: column;
+  gap: 7px;
+}
+.card strong {
+  font: 950 54px/1 system-ui;
+  text-shadow: 0 4px #171349;
+}
+.card span:first-child {
+  font-size: 24px;
+}
+
+.dialog {
+  --gutter: clamp(14px, 4.5vw, 22px);
+  box-sizing: border-box;
+  container-type: inline-size;
+  width: min(420px, 92vw);
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 3px solid var(--ink);
+  border-radius: 23px;
+  box-shadow: 0 6px var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  text-align: left;
+}
+.dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.dialog::backdrop {
+  background: #111342bd;
+}
+.dialog header,
+.dialog footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-inline: var(--gutter);
+}
+.dialog header {
+  padding-block: 11px;
+  background: #ebe6ff;
+  font-size: 18px;
+  font-weight: 900;
+}
+.dialog header strong {
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 14px;
+}
+.dialog header small {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 700;
+  color: #604d8c;
+}
+.dialog footer {
+  justify-content: center;
+  padding-block: 4px 19px;
+}
+.secondary {
+  background: #ebe6ff;
+}
+
+.identity {
+  --ribbon: #9cf0cf;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 17px clamp(16px, 5.5cqi, 24px);
+  padding: 19px var(--gutter) 17px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.identity[data-camp="wolves"] {
+  --ribbon: #ffaf99;
+}
+.identity:focus-visible {
+  outline: 2px solid #9c83dc;
+  outline-offset: -3px;
+}
+.identity .card {
+  --scene: url("./card-forest.svg");
+  position: relative;
+  container-type: inline-size;
+  width: clamp(88px, 31cqi, 126px);
+  border-radius: 12px;
+}
+.card svg {
+  position: absolute;
+  top: 37%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 57%;
+  color: var(--ink);
+  filter: drop-shadow(0 2px #33205740);
+}
+.identity .card h2 {
+  position: absolute;
+  top: 73%;
+  width: 100%;
+  transform: translateY(-50%);
+  margin: 0;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 19cqi;
+  letter-spacing: 0.05em;
+  font-weight: 950;
+  text-shadow: 0 2px #100f38;
+}
+
+.notes {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.tip {
+  text-wrap: balance;
+}
+.camp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 20px 2px 9px;
+  margin-bottom: 7px;
+  color: var(--ink);
+  background: var(--ribbon);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 50%, 100% 100%, 0 100%);
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+}
+.camp::before {
+  content: "✦";
+}
+.records:empty {
+  display: none;
+}
+.records {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px 14px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #f0ebff;
+  font-size: 13px;
+  color: #574299;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.records span {
+  display: inline-block;
+  max-width: 100%;
+}
+@container (max-width: 350px) {
+  .notes {
+    font-size: 13px;
+  }
+  .camp {
+    font-size: 14px;
+    margin-bottom: 5px;
+  }
+  .dialog footer button {
+    padding-inline: 10px;
+  }
+}
+@media (max-height: 390px) {
+  .dialog header {
+    padding-block: 6px;
+  }
+  .identity {
+    row-gap: 10px;
+    padding-block: 10px 14px;
+  }
+  .identity .card {
+    width: 88px;
+  }
+  .dialog footer {
+    padding-block: 5px 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .identity .card {
+    animation: reveal 240ms ease-out;
+  }
+  @keyframes reveal {
+    from {
+      transform: perspective(450px) rotateY(80deg) rotate(-4deg);
+    }
+  }
+}

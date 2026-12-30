@@ -1,4 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
+import {
+  confirmIdentity,
+  identity,
+  roleName,
+  monitorMusic,
+  music,
+} from "./match";
 
 test.use({
   launchOptions: {
@@ -239,14 +246,15 @@ test("六人线上语音从准备房到狼队夜聊、遗言、出局收听、�
           : await browser.newPage({ viewport: { width: 320, height: 640 } });
       if (n > 1) players.push(p);
       await setup(p, n);
+      await monitorMusic(p);
       await p.goto(n === 1 ? "/" : page.url());
       if (n === 1) {
         await button(page, "创建房间").click();
         await page.getByRole("button", { name: /配置板子/ }).click();
         await page.getByRole("tab", { name: "计时" }).click();
         for (const [name, time] of [
-          ["夜间行动", "9"],
-          ["女巫", "4"],
+          ["夜间行动", "15"],
+          ["女巫", "6"],
         ])
           await page.getByRole("spinbutton", { name, exact: true }).fill(time);
         await button(page, "保存板子").click();
@@ -314,25 +322,37 @@ test("六人线上语音从准备房到狼队夜聊、遗言、出局收听、�
     await verifyMics([1, 3, 6]);
     await all((p) => button(p, "准备好了").click());
     await button(page, "开始游戏").click();
+    const toggleMusic = (p: Page) =>
+      p.getByRole("switch", { name: "夜间音乐" });
+    await toggleMusic(page).click();
+    await expect(toggleMusic(page)).not.toBeChecked();
+    await expect(toggleMusic(players[1])).toBeChecked();
     await all((p) => button(p, "查看身份").click());
     await all((p) => check(p, []));
-    const roles = await Promise.all(
-      players.map((p) => p.locator("section h2").innerText()),
-    );
+    const roles = await Promise.all(players.map(roleName));
     const wolfSeats = roles.flatMap((role, i) =>
       role === "普通狼人" ? [i + 1] : [],
     );
     expect(wolfSeats).toHaveLength(2);
     const victim = roles.indexOf("平民") + 1;
-    await all((p) => button(p, "确认身份").click());
+    await all(confirmIdentity);
     await phase(page, "夜间行动");
+    await all(async (p, i) =>
+      expect.poll(async () => (await music(p)).playing).toBe(i ? 1 : 0),
+    );
+    await toggleMusic(players[1]).click();
+    await expect.poll(async () => (await music(players[1])).playing).toBe(0);
+    expect((await music(players[2])).playing).toBe(1);
     await Promise.all(
       wolfSeats.map(async (n) => {
         const p = players[n - 1];
         await expect(bar(p)).toContainText("狼队私聊");
-        await button(p, "身份与行动").click();
+        await expect(button(p, "查看身份")).toBeVisible();
+        await expect(identity(p)).toHaveCount(0);
+        await expect(p.getByLabel("狼队消息")).toBeVisible();
         await p
-          .locator("section button[aria-pressed]")
+          .getByRole("group", { name: "对局座位" })
+          .getByRole("button")
           .nth(victim - 1)
           .click();
         await button(p, "袭击 " + victim + " 号").click();
@@ -348,14 +368,46 @@ test("六人线上语音从准备房到狼队夜聊、遗言、出局收听、�
       await expect.poll(() => speakers(p)).toEqual(wolf ? wolfSeats : []);
       if (!wolf) {
         await expect(bar(p)).not.toContainText("狼");
+        await expect(p.getByLabel("狼队消息")).toHaveCount(0);
         expect(await heard(p)).toEqual([]);
       }
     });
     await snap(players[wolfSeats[0] - 1], "wolves");
-    await phase(page, "女巫行动");
+    const seer = players[roles.indexOf("预言家")];
+    await expect(button(seer, "不查验")).toHaveCount(0);
+    await seer
+      .getByRole("group", { name: "对局座位" })
+      .getByRole("button")
+      .nth(wolfSeats[0] - 1)
+      .click();
+    await button(seer, "查验 " + wolfSeats[0] + " 号").click();
+    await expect(page.locator("h1")).toHaveText("女巫行动", { timeout: 3000 });
+    expect(await music(players[2])).toMatchObject({ starts: 1, playing: 1 });
+    const witch = players[roles.indexOf("女巫")];
+    const report = seer.getByRole("dialog", { name: "查验结果" });
+    await expect(report).toContainText("狼人阵营");
+    await expect(witch.getByRole("dialog", { name: "查验结果" })).toHaveCount(
+      0,
+    );
+    await button(seer, "知道了").click();
+    await expect(report).toHaveCount(0);
+    await expect(witch.getByText(/今晚遇袭/)).toContainText(victim + " 号");
+    await expect(identity(witch)).toHaveCount(0);
+    await expect(button(witch, "救 " + victim + " 号")).toBeEnabled();
+    await expect(players[victim - 1].getByText(/今晚遇袭/)).toHaveCount(0);
+    // A draft alone must leave the witch phase open and the room silent.
+    await button(witch, "不用药").click();
     await all((p) => check(p, []));
     await all(async (p) => expect(await speakers(p)).toEqual([]));
+    await expect(
+      witch
+        .getByRole("group", { name: "女巫用药" })
+        .getByRole("button", { name: "完成", exact: true }),
+    ).toBeEnabled();
     await phase(page, "发表遗言");
+    await all(async (p) =>
+      expect.poll(async () => (await music(p)).playing).toBe(0),
+    );
     await all((p, i) => check(p, i + 1 === victim ? [] : [victim]));
     await button(players[victim - 1], "结束发言").click();
     await phase(page, "轮流发言");
